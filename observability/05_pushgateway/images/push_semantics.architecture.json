@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "pushgateway 语义：中转站不是消息队列",
+    "locale": "zh-CN",
+    "output": "observability/05_pushgateway/images/push_semantics.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "job", "type": "backend", "label": "批任务 pyshop-batch", "sublabel": "先 set 后 push · 失败显式推 0", "pos": [40, 230], "size": [220, 86] },
+    { "id": "push", "type": "messagebus", "label": "POST /metrics/job/<job>", "sublabel": "同 key 新值覆盖旧值", "pos": [340, 230], "size": [230, 86], "tag": "推一下改一次" },
+    { "id": "gw", "type": "database", "label": "pushgateway :9091", "sublabel": "没有自动过期 · 永驻到删除", "pos": [640, 230], "size": [210, 96], "tag": "TTL 不存在" },
+    { "id": "reader", "type": "external", "label": "读的人", "sublabel": "把最后一次推送当当前状态", "pos": [950, 100], "size": [210, 86] },
+    { "id": "delete", "type": "security", "label": "DELETE 分组路径", "sublabel": "须带完整 grouping key 段", "pos": [950, 360], "size": [210, 86] }
+  ],
+  "connections": [
+    { "from": "job", "to": "push", "label": "推送", "variant": "emphasis" },
+    { "from": "push", "to": "gw", "label": "暂存" },
+    { "from": "gw", "to": "reader", "label": "始终可读" },
+    { "from": "delete", "to": "gw", "label": "202 异步删除" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "三条使用纪律",
+      "items": [
+        "失败也要推：success=0 显式入库，不推等于永远成功",
+        "先 set 后 push：push 序列化的是 registry 当前值",
+        "清理责任在使用方：DELETE 分组路径必须带完整 grouping key 段"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "什么时候不该用",
+      "items": [
+        "常驻服务的指标：用 Pull 抓取（实验 02），别推",
+        "分布式计数聚合：pushgateway 单点，不背这个锅",
+        "批任务唯一合理场景：任务结束了，抓取永远来不及"
+      ]
+    }
+  ]
+}

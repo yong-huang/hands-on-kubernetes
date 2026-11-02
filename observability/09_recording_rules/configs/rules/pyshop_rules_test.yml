@@ -1,0 +1,78 @@
+# =============================================================================
+# 09 · 规则单元测试（promtool test rules）—— 8 个用例
+# 输入序列设计（每分钟步进，整数增量，期望值全部可手算）：
+#   /orders  ok 54/min (0.9/s) + 404 6/min (0.1/s) → 端点总速率恰好 1.0/s
+#   /slow    ok 30/min → 0.5/s
+#   /jobs    ok 30/min → 0.5/s
+#   作业级：请求 (54+6+30+30)/60 = 2.0/s；错误率 0.1/2.0 = 0.05（全部整除，无浮点尾差）
+#   ⚠️ 注意：404 的 endpoint 也是 /orders——端点速率必须把它算进去（首版踩坑）
+# =============================================================================
+rule_files:
+  - pyshop_rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="200"}'
+        values: "0+54x20"
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="GET",status="404"}'
+        values: "0+6x20"
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/slow",method="GET",status="200"}'
+        values: "0+30x20"
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/jobs",method="POST",status="200"}'
+        values: "0+30x20"
+
+    promql_expr_test:
+      # ── 中间层：每端点速率 ──
+      - expr: endpoint:http_requests:rate5m{endpoint="/orders"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'endpoint:http_requests:rate5m{endpoint="/orders"}'
+            value: 1.0
+      # 用例 2：/slow 的速率
+      - expr: endpoint:http_requests:rate5m{endpoint="/slow"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'endpoint:http_requests:rate5m{endpoint="/slow"}'
+            value: 0.5
+      # ── 中间层：每端点错误率（分子分母同为 endpoint 维度）──
+      # 用例 3：/orders 错误率 = 0.1/1.0 = 0.1
+      - expr: endpoint:http_errors:ratio_rate5m{endpoint="/orders"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'endpoint:http_errors:ratio_rate5m{endpoint="/orders"}'
+            value: 0.1
+      # ── 告警就绪层：作业级 ──
+      # 用例 4：作业请求速率 = 1.0+0.5+0.5 = 2.0
+      - expr: job:http_requests:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:http_requests:rate5m{job="pyshop-api"}'
+            value: 2.0
+      # 用例 5：作业错误率 = 0.1/2.0 = 0.05
+      - expr: job:http_error_ratio:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:http_error_ratio:rate5m{job="pyshop-api"}'
+            value: 0.05
+      # ── 边界用例 ──
+      # 用例 6：稳态延续——15m 时速率与 10m 一致
+      - expr: endpoint:http_requests:rate5m{endpoint="/orders"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'endpoint:http_requests:rate5m{endpoint="/orders"}'
+            value: 1.0
+      # 用例 7：作业速率 15m 稳态
+      - expr: job:http_requests:rate5m
+        eval_time: 15m
+        exp_samples:
+          - labels: 'job:http_requests:rate5m{job="pyshop-api"}'
+            value: 2.0
+      # 用例 8：/jobs 端点速率
+      - expr: endpoint:http_requests:rate5m{endpoint="/jobs"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'endpoint:http_requests:rate5m{endpoint="/jobs"}'
+            value: 0.5

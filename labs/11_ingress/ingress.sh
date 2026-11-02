@@ -7,6 +7,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${SCRIPT_DIR}"
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 MANIFEST="manifests/ingress.yaml"
 NAMESPACE="default"
 CONTROLLER_NS="ingress-nginx"
@@ -42,6 +43,28 @@ do_controller() {
         --selector=app.kubernetes.io/component=controller \
         --timeout=300s
 
+    # webhook 就绪等待: 控制器 Pod Ready != admission webhook 可服务 ——
+    # certgen Job 要先给 webhook 配置签好 CA, endpoint 编程也要几秒,
+    # 而 apply 步骤创建的第一个 Ingress 就会调用 webhook, 不等必撞
+    # "failed calling webhook ... connection refused"
+    for j in ingress-nginx-admission-create ingress-nginx-admission-patch; do
+        if kubectl get job "${j}" -n "${CONTROLLER_NS}" &>/dev/null; then
+            kubectl wait --namespace "${CONTROLLER_NS}" \
+                --for=condition=complete "job/${j}" --timeout=120s
+        fi
+    done
+    ep=""
+    for _ in $(seq 1 30); do
+        ep=$(kubectl get endpointslice -n "${CONTROLLER_NS}" \
+            -l kubernetes.io/service-name=ingress-nginx-controller-admission \
+            -o jsonpath='{.items[*].endpoints[*].addresses[*]}' 2>/dev/null || true)
+        if [ -n "${ep}" ]; then break; fi
+        sleep 2
+    done
+    if [ -z "${ep}" ]; then
+        echo "⚠️ admission endpoint 60s 未就绪, Ingress 创建可能要重试一次"
+    fi
+
     step "controller" "访问方式说明"
     cat <<'EOF'
   kind 集群要在宿主机直接用 80/443 端口, 建集群时必须配 extraPortMappings:
@@ -66,7 +89,12 @@ EOF
 # ----------------------------- 2. 应用路由规则 -----------------------------
 do_apply() {
     step "apply" "部署两个后端 + 域名路由 + 路径路由 (ingress.yaml)"
-    kubectl apply -f "${MANIFEST}"
+    # apply 幂等; webhook 偶发未就绪导致 InternalError 时自动重试一次
+    if ! kubectl apply -f "${MANIFEST}"; then
+        echo "[retry] webhook 可能未就绪, 8s 后重试..."
+        sleep 8
+        kubectl apply -f "${MANIFEST}"
+    fi
     kubectl rollout status deployment/web-a -n "${NAMESPACE}"
     kubectl rollout status deployment/web-b -n "${NAMESPACE}"
     kubectl get ingress -n "${NAMESPACE}"

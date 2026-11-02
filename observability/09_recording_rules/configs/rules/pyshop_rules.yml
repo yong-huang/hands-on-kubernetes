@@ -1,0 +1,32 @@
+# =============================================================================
+# 09 · RED 三层分层规则
+# 命名规范（Prometheus 社区约定）：<层级>:<作业>:<运算>——
+#   endpoint:http_requests:rate5m   中间层：按端点
+#   job:http_error_ratio:rate5m     告警就绪层：按作业
+# 分层动机：原始序列 → 中间层（面板/复用）→ 告警层（阈值判断直接用），
+# 越往上越便宜（评估结果落 TSDB，查询不再重复算 rate）。
+# =============================================================================
+groups:
+  - name: pyshop-red-endpoint
+    interval: 5s
+    rules:
+      # 中间层：每端点请求速率（流量 R）
+      - record: endpoint:http_requests:rate5m
+        expr: sum by (endpoint) (rate(pyshop_http_requests_total[5m]))
+      # 中间层：每端点错误率（错误 E）——分子分母都按 endpoint 聚合后相除
+      - record: endpoint:http_errors:ratio_rate5m
+        expr: |
+          sum by (endpoint) (rate(pyshop_http_requests_total{status!~"2.."}[5m]))
+          / sum by (endpoint) (rate(pyshop_http_requests_total[5m]))
+
+  - name: pyshop-red-job
+    interval: 5s
+    rules:
+      # 告警就绪层：整个作业的请求速率
+      - record: job:http_requests:rate5m
+        expr: sum by (job) (rate(pyshop_http_requests_total[5m]))
+      # 告警就绪层：整个作业的错误率——阈值告警直接用它（实验 12 的素材）
+      - record: job:http_error_ratio:rate5m
+        expr: |
+          sum by (job) (rate(pyshop_http_requests_total{status!~"2.."}[5m]))
+          / sum by (job) (rate(pyshop_http_requests_total[5m]))

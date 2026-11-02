@@ -1,0 +1,2 @@
+# TYPE pyshop_disk_usage_bytes gauge
+pyshop_disk_usage_bytes 11600000000

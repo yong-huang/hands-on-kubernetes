@@ -1,0 +1,77 @@
+# =============================================================================
+# 03 · Exporter 全景 —— 编排文件
+# 一个被测业务（pyshop-api）+ 四类 exporter（宿主/黑盒探针/数据库×2）+
+# 两个真实依赖（postgres:16 / redis:7）+ Prometheus。
+# exporter = 把第三方系统的内部状态翻译成 /metrics 文本的翻译官。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    ports: ["8000:8000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9091:9090"                      # ⚠️ 宿主 9090 被 Clash 占用（实验 02 踩坑）
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+  # 宿主指标：采的是 OrbStack 的 Linux VM（不是 macOS），实验 04 做语义对照
+  node-exporter:
+    image: prom/node-exporter:latest
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/host/root"
+      - "--collector.textfile.directory=/textfile"   # textfile collector：读自定义 .prom
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+      - ./configs/textfile:/textfile
+    networks: [obs-net]
+
+  # 黑盒探针：从外部探测 pyshop-api /healthz（Prometheus 视角看服务可不可用）
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    volumes:
+      - ./configs/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    networks: [obs-net]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: shopdemo        # 演示环境专用密码，非生产凭据
+      POSTGRES_DB: shop
+    networks: [obs-net]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres:shopdemo@postgres:5432/shop?sslmode=disable"
+    networks: [obs-net]
+    depends_on: [postgres]
+
+  redis:
+    image: redis:7-alpine
+    networks: [obs-net]
+
+  redis-exporter:
+    image: oliver006/redis_exporter:latest
+    environment:
+      REDIS_ADDR: "redis:6379"
+    networks: [obs-net]
+    depends_on: [redis]
+
+networks:
+  obs-net:

@@ -1,0 +1,31 @@
+# =============================================================================
+# 07 · 直方图分位数与 apdex —— 编排文件
+# 最小栈：Prometheus + pyshop-api（ Histogram 桶已内置 0.25/0.5/2.5 等边界）。
+# 压测分布设计为已知：80% 快请求(0.2s) + 20% 慢请求(2.0s)，理论 P95 与
+# apdex(T=0.5)=0.90 都可手工算出，与查询结果对拍。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    container_name: pyshop-api
+    ports: ["8000:8000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+networks:
+  obs-net:

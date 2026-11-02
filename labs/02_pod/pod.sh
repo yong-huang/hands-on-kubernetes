@@ -8,6 +8,7 @@ set -euo pipefail
 
 # 统一切换到实验根目录, 使 manifests/ 等相对路径生效
 cd "$(dirname "$0")"
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 NS="${1:-default}"
 MANIFEST="manifests/pod.yaml"
 

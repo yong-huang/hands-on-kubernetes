@@ -1,0 +1,15 @@
+# 验收 Pod：申请 1 张假卡，打印环境变量后退出
+# 断言点：日志里出现 FAKE_GPU_IDS=[fakegpu-N] —— 说明 kubelet 真的回调了插件的
+# Allocate 并把返回的环境变量注入了容器
+apiVersion: v1
+kind: Pod
+metadata: {name: ask-one-gpu}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: envprint
+    image: dp-envprint:lab
+    resources:
+      limits:
+        # 扩展资源的 requests 必须等于 limits：设备类资源不可超卖
+        example.com/fakegpu: 1

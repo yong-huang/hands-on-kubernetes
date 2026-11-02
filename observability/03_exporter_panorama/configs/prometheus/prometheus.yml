@@ -1,0 +1,51 @@
+# =============================================================================
+# 03 · 六路抓取：业务 + 宿主 + 黑盒探针 + 两个数据库 exporter + 自监控
+# 每个 job 一个"翻译官"：把对应系统的内部状态翻译成 /metrics 文本。
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # ── 业务指标：实验 01 打的 pyshop_ 前缀序列 ──
+  - job_name: "pyshop-api"
+    static_configs:
+      - targets: ["pyshop-api:8000"]
+
+  # ── 宿主指标：node-exporter，含 textfile collector 的自定义 .prom ──
+  - job_name: "node-exporter"
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # ── 黑盒探针：Prometheus 让 blackbox 去探测 pyshop-api /healthz ──
+  # 标准三段 relabel：把本 job 的 target 参数化为探针地址，再指向探针器本体
+  - job_name: "blackbox-http-probe"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://pyshop-api:8000/healthz    # 被探测的真实地址
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target          # 探测目标 → URL 参数
+      - source_labels: [__param_target]
+        target_label: instance                # 时序的 instance 标签 = 被探测地址
+      - target_label: __address__
+        replacement: blackbox-exporter:9115   # 实际抓取的是探针器
+
+  # ── PostgreSQL 指标：postgres-exporter :9187 ──
+  - job_name: "postgres-exporter"
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  # ── Redis 指标：redis_exporter :9121 ──
+  - job_name: "redis-exporter"
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+
+  # ── 自监控（实验 27 的地基）──
+  - job_name: "prometheus-self"
+    static_configs:
+      - targets: ["localhost:9090"]

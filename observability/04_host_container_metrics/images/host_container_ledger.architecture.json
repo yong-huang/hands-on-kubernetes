@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "宿主与容器：两本账的来源与对齐",
+    "locale": "zh-CN",
+    "output": "observability/04_host_container_metrics/images/host_container_ledger.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "vm",
+      "type": "cloud",
+      "label": "OrbStack Linux VM",
+      "sublabel": "/proc · /sys · /dev/vdb1",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        210,
+        96
+      ]
+    },
+    {
+      "id": "nodeexp",
+      "type": "backend",
+      "label": "node-exporter",
+      "sublabel": "宿主层指标（账本一）",
+      "pos": [
+        330,
+        230
+      ],
+      "size": [
+        210,
+        86
+      ]
+    },
+    {
+      "id": "pyshop",
+      "type": "backend",
+      "label": "pyshop-api 容器",
+      "sublabel": "被观测的容器层负载",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        210,
+        80
+      ]
+    },
+    {
+      "id": "stats",
+      "type": "backend",
+      "label": "docker stats 解析脚本",
+      "sublabel": "容器层指标（账本二）· 列表驱动",
+      "pos": [
+        330,
+        430
+      ],
+      "size": [
+        230,
+        90
+      ]
+    },
+    {
+      "id": "textfile",
+      "type": "database",
+      "label": "textfile 目录",
+      "sublabel": "container_stats.prom",
+      "pos": [
+        640,
+        430
+      ],
+      "size": [
+        200,
+        80
+      ]
+    },
+    {
+      "id": "prom",
+      "type": "database",
+      "label": "Prometheus",
+      "sublabel": "两本账入库 · 同屏可查",
+      "pos": [
+        660,
+        210
+      ],
+      "size": [
+        200,
+        96
+      ],
+      "tag": "周期 5s"
+    },
+    {
+      "id": "cross",
+      "type": "external",
+      "label": "交叉对照",
+      "sublabel": "同挂载点逐字节相等 · 误差 ≤10%",
+      "pos": [
+        960,
+        220
+      ],
+      "size": [
+        210,
+        96
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "vm",
+      "to": "nodeexp",
+      "label": "只读挂载",
+      "variant": "emphasis"
+    },
+    {
+      "from": "nodeexp",
+      "to": "prom",
+      "label": "宿主序列"
+    },
+    {
+      "from": "pyshop",
+      "to": "stats",
+      "label": "stats 快照",
+      "toSide": "left",
+      "fromSide": "left",
+      "via": [
+        [
+          25,
+          100
+        ],
+        [
+          25,
+          475
+        ],
+        [
+          300,
+          475
+        ]
+      ],
+      "labelAt": [
+        180,
+        461
+      ]
+    },
+    {
+      "from": "stats",
+      "to": "textfile",
+      "label": "写 .prom",
+      "variant": "emphasis",
+      "labelDy": 22
+    },
+    {
+      "from": "textfile",
+      "to": "nodeexp",
+      "label": "5s 重读",
+      "labelDy": -22
+    },
+    {
+      "from": "prom",
+      "to": "cross",
+      "label": "双侧对拍"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "两本账的纪律",
+      "items": [
+        "宿主层看 VM 的 /proc，不是 macOS 宿主（OrbStack 边界）",
+        "容器层用 docker stats 解析：列表驱动，停掉的容器不残留",
+        "对照必须同一挂载点：容器 overlay 层与 VM 数据盘是两本账"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "为什么不用 cAdvisor",
+      "items": [
+        "gcr.io 被墙（实测 HTTP 000），镜像拉不到",
+        "textfile 方案零新依赖：会 echo 就能贡献指标",
+        "K8s 侧由 kubelet 内置 cAdvisor 补齐（实验 21）"
+      ]
+    }
+  ]
+}

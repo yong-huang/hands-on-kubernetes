@@ -8,6 +8,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"   # 切到实验根目录, 使 manifests/ 相对路径生效
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 NS_VAULT="vault"; NS_APP="vault-demo"
 step() { echo; echo "=====> [$1] $2"; }
@@ -19,14 +20,27 @@ do_install() {
         --set "server.dev.enabled=true" --wait
 
     # CSI 驱动: 官方 chart 仓库已迁移(github pages 404, OCI 在 ghcr 上国内不可达),
-    # 改用仓库内的 raw 清单(含 CRD/RBAC/DaemonSet), raw 不通时走 jsdelivr CDN
+    # 改用仓库内的 raw 清单(含 CRD/RBAC/DaemonSet)。
+    # 下载通道: 本地缓存优先 -> raw -> jsdelivr -> gh-proxy
+    # (2026-10/11 实测 raw 与 jsdelivr 均被墙, gh-proxy 稳定; 缓存后完全离线可用)
     local base_raw="https://raw.githubusercontent.com/kubernetes-sigs/secrets-store-csi-driver/main/deploy"
     local base_cdn="https://cdn.jsdelivr.net/gh/kubernetes-sigs/secrets-store-csi-driver@main/deploy"
+    local base_proxy="https://gh-proxy.com/${base_raw}"
+    local cache_dir="manifests/cache"
     for f in secrets-store.csi.x-k8s.io_secretproviderclasses.yaml \
              secrets-store.csi.x-k8s.io_secretproviderclasspodstatuses.yaml \
              rbac-secretproviderclass.yaml rbac-secretprovidersyncing.yaml \
              csidriver.yaml secrets-store-csi-driver.yaml; do
-        kubectl apply -f "${base_raw}/${f}" || kubectl apply -f "${base_cdn}/${f}"
+        if [ -f "${cache_dir}/${f}" ]; then
+            echo "[cache] 使用本地缓存 ${cache_dir}/${f}"
+            kubectl apply -f "${cache_dir}/${f}"
+        elif ! kubectl apply -f "${base_raw}/${f}" \
+            && ! kubectl apply -f "${base_cdn}/${f}" \
+            && ! kubectl apply -f "${base_proxy}/${f}"; then
+            echo "❌ 三条下载通道全部失败: ${f}" >&2
+            echo "   手动下载后放到 ${cache_dir}/${f} 即可离线使用" >&2
+            return 1
+        fi
     done
     kubectl -n kube-system rollout status ds/csi-secrets-store --timeout=180s
 

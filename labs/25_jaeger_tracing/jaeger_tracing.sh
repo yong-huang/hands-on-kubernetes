@@ -5,6 +5,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"   # 切到实验根目录, 使 manifests/ 相对路径生效
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 # 版本固定, 保证实验可复现
 CERT_MANAGER_VER="v1.18.2"

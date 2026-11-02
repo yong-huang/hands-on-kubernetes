@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PromQL 十连测：题目与数据源的对应关系",
+    "locale": "zh-CN",
+    "output": "observability/06_promql_vector_matching/images/promql_quiz.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "pyshop", "type": "backend", "label": "pyshop-api :8000", "sublabel": "5 条请求序列（Q1-Q8 的数据源）", "pos": [40, 60], "size": [210, 80] },
+    { "id": "slo", "type": "database", "label": "端点基准值表", "sublabel": "textfile 手写 · 每 endpoint 一条", "pos": [40, 230], "size": [210, 86], "tag": "group_left 右侧" },
+    { "id": "prom", "type": "database", "label": "Prometheus 查询引擎", "sublabel": "选择器 · rate/increase · sum · group_left", "pos": [380, 150], "size": [250, 110], "tag": "十道题全在这" },
+    { "id": "assert", "type": "external", "label": "逐题断言", "sublabel": "序列数 / 数值恒等 / 分组数", "pos": [730, 60], "size": [210, 86] },
+    { "id": "identity", "type": "external", "label": "恒等式校验", "sublabel": "increase ≡ rate×120s", "pos": [730, 220], "size": [210, 80] }
+  ],
+  "connections": [
+    { "from": "pyshop", "to": "prom", "label": "Pull", "variant": "emphasis" },
+    { "from": "slo", "to": "prom", "label": "基准值" },
+    { "from": "prom", "to": "assert", "label": "Q1-Q8" },
+    { "from": "prom", "to": "identity", "label": "Q6/Q9/Q10" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "三类考点", "items": [
+      "选择器：名字 + {} 内标签过滤（等值/正则/负向）",
+      "函数：rate 看速度、increase 看增量（两者恒等）",
+      "聚合与连接：sum/by 分组、on+group_left 一对多" ] },
+    { "dot": "rose", "title": "两个易踩点", "items": [
+      "count() 返回 1 条'值=分组数'的序列，别去数序列条数",
+      "Q9 右侧每 endpoint 一条基准，左侧多条请求序列——典型多对一" ] }
+  ]
+}

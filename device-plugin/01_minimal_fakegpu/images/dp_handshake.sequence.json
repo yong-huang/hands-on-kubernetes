@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Device Plugin 三接口时序：注册 → 常驻上报流 → 分配回调",
+    "locale": "zh-CN",
+    "output": "device-plugin/01_minimal_fakegpu/images/dp_handshake.sequence.html",
+    "viewBox": [1400, 560],
+    "column_fit": "spread",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    { "id": "plugin", "type": "backend", "label": "插件 Pod（DaemonSet）" },
+    { "id": "kubelet", "type": "security", "label": "kubelet · device manager" },
+    { "id": "sched", "type": "backend", "label": "调度器" },
+    { "id": "pod", "type": "external", "label": "测试 Pod" }
+  ],
+  "segments": [
+    { "from": 130, "to": 265, "label": "阶段一 · 注册与设备上报（插件启动时一次）" },
+    { "from": 295, "to": 500, "label": "阶段二 · Allocate 分配（分配后 kubelet 记账扣减 allocatable 8→7）" }
+  ],
+  "messages": [
+    { "from": "plugin", "to": "kubelet", "y": 165, "label": "Register{版本, endpoint, example.com/fakegpu}", "variant": "emphasis" },
+    { "from": "kubelet", "to": "plugin", "y": 200, "label": "ListAndWatch：打开常驻流", "variant": "emphasis" },
+    { "from": "plugin", "to": "kubelet", "y": 235, "label": "8×Device{ID, Healthy} 首份清单" },
+    { "from": "plugin", "to": "kubelet", "y": 270, "label": "每 10s 心跳重发（流关了容量就归 0）", "variant": "dashed" },
+    { "from": "pod", "to": "sched", "y": 330, "label": "申请 example.com/fakegpu=1", "variant": "emphasis" },
+    { "from": "sched", "to": "kubelet", "y": 365, "label": "绑定节点（只比较数字余量）" },
+    { "from": "kubelet", "to": "plugin", "y": 400, "label": "Allocate{容器要 1 台设备}", "variant": "emphasis" },
+    { "from": "plugin", "to": "kubelet", "y": 435, "label": "注入物：FAKE_GPU_IDS 环境变量", "variant": "return" },
+    { "from": "kubelet", "to": "pod", "y": 470, "label": "启动容器并注入 env", "variant": "return" }
+  ]
+}

@@ -8,6 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${SCRIPT_DIR}"
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 CM_VER="v1.16.2"
 CM_URL="https://github.com/cert-manager/cert-manager/releases/download/${CM_VER}/cert-manager.yaml"

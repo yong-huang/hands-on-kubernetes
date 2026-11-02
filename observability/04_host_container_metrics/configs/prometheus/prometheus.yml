@@ -1,0 +1,18 @@
+# =============================================================================
+# 04 · 两路抓取：宿主层 node-exporter（含 textfile 自定义指标）+ 自监控
+# 容器层指标由宿主机脚本解析 docker stats 写进 textfile（见 hostmetrics.sh），
+# 因此 Prometheus 侧无需任何特殊配置——这正是 textfile 方案的好处。
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "node-exporter"
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  - job_name: "prometheus-self"
+    static_configs:
+      - targets: ["localhost:9090"]

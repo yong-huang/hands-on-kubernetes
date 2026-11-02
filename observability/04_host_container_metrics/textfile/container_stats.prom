@@ -1,0 +1,24 @@
+# HELP docker_container_cpu_percent 容器 CPU 使用率（docker stats 解析）
+# TYPE docker_container_cpu_percent gauge
+# HELP docker_container_mem_used_bytes 容器内存使用量
+# TYPE docker_container_mem_used_bytes gauge
+docker_container_cpu_percent{name="04_host_container_metrics-prometheus-1"} 0.48
+docker_container_mem_used_bytes{name="04_host_container_metrics-prometheus-1"} 41261465
+docker_container_cpu_percent{name="04_host_container_metrics-pyshop-api-1"} 0.11
+docker_container_mem_used_bytes{name="04_host_container_metrics-pyshop-api-1"} 34120663
+docker_container_cpu_percent{name="04_host_container_metrics-node-exporter-1"} 2.72
+docker_container_mem_used_bytes{name="04_host_container_metrics-node-exporter-1"} 10527703
+docker_container_cpu_percent{name="gitlab"} 48.38
+docker_container_mem_used_bytes{name="gitlab"} 3730179096
+docker_container_cpu_percent{name="k8s-learn-control-plane"} 6.96
+docker_container_mem_used_bytes{name="k8s-learn-control-plane"} 1447403978
+docker_container_cpu_percent{name="k8s-learn-worker"} 2.19
+docker_container_mem_used_bytes{name="k8s-learn-worker"} 829423616
+docker_container_cpu_percent{name="k8s-learn-worker2"} 4.56
+docker_container_mem_used_bytes{name="k8s-learn-worker2"} 601043763
+docker_container_cpu_percent{name="reg-dashboard"} 0.00
+docker_container_mem_used_bytes{name="reg-dashboard"} 12069109
+docker_container_cpu_percent{name="runner-fpga"} 0.00
+docker_container_mem_used_bytes{name="runner-fpga"} 20342374
+docker_container_cpu_percent{name="runner-eda"} 1.11
+docker_container_mem_used_bytes{name="runner-eda"} 37727764

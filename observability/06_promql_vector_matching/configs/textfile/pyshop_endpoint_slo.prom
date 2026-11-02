@@ -1,0 +1,5 @@
+# HELP pyshop_endpoint_slo 每端点的速率基准（次/秒）
+# TYPE pyshop_endpoint_slo gauge
+pyshop_endpoint_slo{endpoint="/orders"} 20
+pyshop_endpoint_slo{endpoint="/slow"} 2
+pyshop_endpoint_slo{endpoint="/jobs"} 50

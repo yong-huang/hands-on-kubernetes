@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "四个高级函数：各自的输入与断言",
+    "locale": "zh-CN",
+    "output": "observability/08_subquery_advanced/images/advanced_functions.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "sim",
+      "type": "backend",
+      "label": "恒速磁盘模拟器",
+      "sublabel": "20MB/s 写 textfile",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "burst",
+      "type": "backend",
+      "label": "突发 100 单",
+      "sublabel": "orders 计数器跳变",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "blackbox",
+      "type": "security",
+      "label": "blackbox（file_sd）",
+      "sublabel": "可摘除的目标",
+      "pos": [
+        40,
+        420
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "prom",
+      "type": "database",
+      "label": "Prometheus",
+      "sublabel": "评估周期 5s · [2m]/[1m] 窗口",
+      "pos": [
+        380,
+        230
+      ],
+      "size": [
+        230,
+        100
+      ],
+      "tag": "四函数在此"
+    },
+    {
+      "id": "predict",
+      "type": "external",
+      "label": "predict_linear(+600s)",
+      "sublabel": "恒速下误差 ≈0%（≤10% 达标）",
+      "pos": [
+        740,
+        40
+      ],
+      "size": [
+        240,
+        86
+      ]
+    },
+    {
+      "id": "offset",
+      "type": "external",
+      "label": "offset 2m 环比",
+      "sublabel": "突发后正增长可复算",
+      "pos": [
+        740,
+        180
+      ],
+      "size": [
+        240,
+        80
+      ]
+    },
+    {
+      "id": "atmod",
+      "type": "external",
+      "label": "@ 双时刻拼接",
+      "sublabel": "一条查询差值 ≈100 单",
+      "pos": [
+        740,
+        320
+      ],
+      "size": [
+        240,
+        80
+      ]
+    },
+    {
+      "id": "absent",
+      "type": "external",
+      "label": "absent() 哨兵",
+      "sublabel": "摘除后 12s 返回 1（≤2 评估周期）",
+      "pos": [
+        740,
+        460
+      ],
+      "size": [
+        240,
+        80
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "sim",
+      "to": "prom"
+    },
+    {
+      "from": "blackbox",
+      "to": "prom"
+    },
+    {
+      "from": "prom",
+      "to": "predict"
+    },
+    {
+      "from": "prom",
+      "to": "offset"
+    },
+    {
+      "from": "prom",
+      "to": "atmod"
+    },
+    {
+      "from": "prom",
+      "to": "absent"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "file_sd 的必要性",
+      "items": [
+        "静态目标的 up 只会变 0，序列永存——absent 永远等不到",
+        "file_sd 摘除清单文件后序列标记 stale，absent 才返回 1",
+        "摘除 = 停容器 + 撤清单文件，两步都要做"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "确定性设计",
+      "items": [
+        "恒速斜率让 predict_linear 误差趋近 0，断言才公平",
+        "突发后先查计数器增量 ≥80 再断言（转发抖动会吃流量）",
+        "@ 时刻取自脚本记录的 epoch，差值 ≈ 突发单数"
+      ]
+    }
+  ]
+}

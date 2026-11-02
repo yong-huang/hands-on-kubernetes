@@ -1,0 +1,35 @@
+# =============================================================================
+# Prometheus 抓取配置 —— 本实验的主角
+# 语义三要素：scrape_interval 抓多频、scrape_timeout 等多久、honor_labels
+# 冲突时信谁的。每个 job 都是一组同源目标 + 一套 relabel 管线。
+# =============================================================================
+global:
+  scrape_interval: 5s      # 5 秒一抓：file_sd 动态发现演示要靠它快速反馈
+  scrape_timeout: 3s       # 必须小于 interval，否则配置非法（promtool 会拦）
+  evaluation_interval: 5s  # 规则评估周期（本实验暂无规则，先对齐）
+
+scrape_configs:
+  # ── static_config：写死的目标。改这里必须重启/热载 Prometheus ──
+  - job_name: "pyshop-api"
+    static_configs:
+      - targets: ["pyshop-api:8000"]   # 容器网络内走服务名 DNS
+    # relabel_configs 作用在 target（抓取前）级别：产出的每条时序都带这些标签
+    relabel_configs:
+      - target_label: env              # 注入 env=local：环境维度进标签，
+        replacement: local             # 之后 PromQL 可以 env="local" 过滤
+
+  # ── file_sd：目标清单放在目录里的文件中，改文件 ≤2 个抓取周期生效 ──
+  # 动态发现演示（./prometheus.sh dynamic）就是往这里写新 target。
+  - job_name: "file-sd-demo"
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/*.yml
+        refresh_interval: 5s           # 目录扫描周期（默认 5m，演示调快）
+    relabel_configs:
+      - target_label: env
+        replacement: dynamic           # 与 static 槽区分来源
+
+  # ── 自监控：Prometheus 抓自己（实验 27 的 meta-monitoring 地基）──
+  - job_name: "prometheus-self"
+    static_configs:
+      - targets: ["localhost:9090"]

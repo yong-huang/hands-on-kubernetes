@@ -10,6 +10,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"   # 切到实验根目录, 使 manifests/ 相对路径生效
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 NS="imgsec-demo"
 POLICY="block-critical-vuln-images"
@@ -19,15 +20,14 @@ step() { echo; echo "=====> [$1] $2"; }
 do_install() {
     step "install" "安装 trivy-operator (漏洞扫描器)"
     helm repo add aqua https://aquasecurity.github.io/helm-charts >/dev/null 2>&1 || true
-    # 默认 DB 源 mirror.gcr.io 在国内常下载失败 (unexpected EOF)。
-    # 改用 ghcr.io 上的正确仓库名 aquasecurity/trivy-db (注意不是 aquasec!)。
-    # 若 ghcr.io 也不可达, 可换成你的镜像源 (如 <mirror>/aquasecurity/trivy-db)。
+    # DB 源选型 (国内网络实测): 默认 mirror.gcr.io 常 EOF; ghcr.io 直连节点也不可达,
+    # 换 daocloud 的 ghcr 镜像源 (仓库名必须是 aquasecurity/trivy-db, 不是 aquasec!)
     helm upgrade --install trivy-operator aqua/trivy-operator \
         --namespace trivy-system --create-namespace \
         --set trivy.ignoreUnfixed=true \
-        --set trivy.dbRegistry=ghcr.io \
+        --set trivy.dbRegistry=ghcr.m.daocloud.io \
         --set trivy.dbRepository=aquasecurity/trivy-db \
-        --set trivy.javaDbRegistry=ghcr.io \
+        --set trivy.javaDbRegistry=ghcr.m.daocloud.io \
         --set trivy.javaDbRepository=aquasecurity/trivy-java-db
 
     step "install" "安装 kyverno (策略引擎)"
@@ -37,9 +37,14 @@ do_install() {
 }
 
 # ----------------------------- 2. 部署带漏洞的应用 (tier=app) -----------------------------
+# GitHub Pages front-matter (render_with_liquid) 会被 kubectl 当作无 apiVersion 的
+# 第一个文档, 炸掉整个 apply —— 喂给 kubectl 前先剥掉头两行 front-matter
+manifest_yaml() {
+    awk '/^---$/{n++; if (n >= 2) print; next} n >= 2 {print}' manifests/image_security.yaml
+}
 do_deploy() {
     step "deploy" "部署 demo 应用 (tier=app; 此刻策略尚未安装, 应用能正常进来)"
-    kubectl apply -l tier=app -f manifests/image_security.yaml
+    kubectl apply -l tier=app -f <(manifest_yaml)
     kubectl -n "$NS" rollout status deploy/vulnerable-app --timeout=90s
 }
 
@@ -77,7 +82,7 @@ do_scan() {
 # ----------------------------- 4. 上策略: 先 Audit 观察 -----------------------------
 do_policy() {
     step "policy" "安装 Kyverno 策略 (tier=policy, Audit 模式: 只记违规不拦截)"
-    kubectl apply -l tier=policy -f manifests/image_security.yaml
+    kubectl apply -l tier=policy -f <(manifest_yaml)
     kubectl get clusterpolicy "${POLICY}" \
         -o jsonpath='{.metadata.name}: validationFailureAction={.spec.validationFailureAction}'; echo
     echo "(Audit 模式下违规请求只产生 PolicyReport 记录, 不会拒绝 —— "

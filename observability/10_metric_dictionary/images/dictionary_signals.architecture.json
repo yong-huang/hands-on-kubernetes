@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "指标字典治理 + 黄金四信号查询集",
+    "locale": "zh-CN",
+    "output": "observability/10_metric_dictionary/images/dictionary_signals.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "expo",
+      "type": "database",
+      "label": "/metrics exposition",
+      "sublabel": "业务 6 条 + 平台噪音（process/python/_created）",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        260,
+        90
+      ]
+    },
+    {
+      "id": "filter",
+      "type": "security",
+      "label": "治理口径",
+      "sublabel": "过滤平台前缀与 _created 后缀",
+      "pos": [
+        380,
+        230
+      ],
+      "size": [
+        240,
+        86
+      ]
+    },
+    {
+      "id": "dict",
+      "type": "backend",
+      "label": "指标字典 YAML",
+      "sublabel": "6 条业务指标 · name/type/labels/alert",
+      "pos": [
+        380,
+        60
+      ],
+      "size": [
+        240,
+        86
+      ]
+    },
+    {
+      "id": "diff",
+      "type": "external",
+      "label": "diff = 0 断言",
+      "sublabel": "多一条少一条都报错",
+      "pos": [
+        700,
+        60
+      ],
+      "size": [
+        210,
+        80
+      ]
+    },
+    {
+      "id": "signals",
+      "type": "backend",
+      "label": "黄金四信号查询",
+      "sublabel": "延迟/流量/错误/饱和度 各 3 条",
+      "pos": [
+        700,
+        230
+      ],
+      "size": [
+        210,
+        90
+      ],
+      "tag": "落盘 JSON"
+    },
+    {
+      "id": "report",
+      "type": "external",
+      "label": "reports/",
+      "sublabel": "四信号查询结果归档",
+      "pos": [
+        980,
+        230
+      ],
+      "size": [
+        180,
+        80
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "dict",
+      "to": "diff",
+      "label": "字典侧"
+    },
+    {
+      "from": "expo",
+      "to": "filter",
+      "label": "解析 HELP 行",
+      "variant": "emphasis"
+    },
+    {
+      "from": "filter",
+      "to": "diff",
+      "label": "实际侧"
+    },
+    {
+      "from": "signals",
+      "to": "report",
+      "label": "归档"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "字典治理口径",
+      "items": [
+        "治理对象是业务指标；process_*/python_* 是客户端自带",
+        "_created 后缀是 OpenMetrics 附加序列，同样过滤",
+        "口径不定，diff 永远不为 0——先定义再断言"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "四信号速记",
+      "items": [
+        "延迟：histogram_quantile 三分位",
+        "流量：rate 三视角（逐序列/按端点/全作业）",
+        "错误：4xx 速率 + 业务拒绝计数 + 状态分布",
+        "饱和度：队列深度瞬时/均值/峰值"
+      ]
+    }
+  ]
+}

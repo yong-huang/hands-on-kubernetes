@@ -1,0 +1,45 @@
+# =============================================================================
+# 08 · 子查询与高级函数 —— 编排文件
+# pyshop-api（offset/@ 的流量载体）+ node-exporter（textfile 恒速磁盘模拟器，
+# predict_linear 的被预测对象）+ blackbox-exporter（absent 演示的可摘除目标，
+# 走 file_sd 发现——静态目标的 up 只会变 0 不会 absent，教学要点）。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    container_name: pyshop-api
+    ports: ["8000:8000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/prometheus/targets:/etc/prometheus/targets:ro
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    command: ["--collector.textfile.directory=/textfile"]
+    volumes:
+      - ./configs/textfile:/textfile
+    networks: [obs-net]
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    container_name: blackbox-exporter
+    networks: [obs-net]
+
+networks:
+  obs-net:

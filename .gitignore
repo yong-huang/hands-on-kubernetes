@@ -26,3 +26,6 @@ mart/kubeconfig-kind
 mart/images/*.visual-check.*
 mart/gitops/
 mart/gitops-remote.git/
+
+# Go 本地构建产物
+.build/

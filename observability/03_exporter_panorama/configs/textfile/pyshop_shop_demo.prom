@@ -1,0 +1,3 @@
+# HELP pyshop_shop_demo_value 演示：脚本写的自定义指标
+# TYPE pyshop_shop_demo_value gauge
+pyshop_shop_demo_value{source="handwritten"} 42

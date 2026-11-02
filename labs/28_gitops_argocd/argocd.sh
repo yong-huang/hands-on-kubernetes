@@ -33,6 +33,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"   # 切到实验根目录, 使 manifests/ 相对路径生效
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 # ----------------------------- 全局配置 -----------------------------
 ARGOCD_NS="argocd"                          # ArgoCD 自身所在命名空间

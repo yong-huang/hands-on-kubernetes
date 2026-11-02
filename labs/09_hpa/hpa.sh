@@ -10,6 +10,7 @@ set -euo pipefail
 # ----------------------------- 全局配置 -----------------------------
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${SCRIPT_DIR}"
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 NAMESPACE="default"                 # 演示用的 namespace
 DEPLOY="cpu-stress-app"             # 被扩缩容的 Deployment
 HPA="${DEPLOY}-hpa"                 # HPA 名称

@@ -12,6 +12,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"   # 切到实验根目录, 使 manifests/ 相对路径生效
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 NAMESPACE="default"
 PVC="snap-source"
@@ -21,8 +22,13 @@ SNAPCLASS="snapclass-demo"
 BASE_RAW="https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.2.0"
 # github raw 下载不稳时的备用源 (jsdelivr CDN):
 BASE_CDN="https://cdn.jsdelivr.net/gh/kubernetes-csi/external-snapshotter@v8.2.0"
-# controller 镜像 registry.k8s.io/sig-storage/snapshot-controller:v8.2.0
-# -> 先用 ../../scripts/load_images.sh 预载到 kind 节点, 否则拉取可能超时
+# 第三通道: gh-proxy 镜像 (2026-10 实测 raw 与 jsdelivr 均被墙, 此通道稳定)
+BASE_PROXY="https://gh-proxy.com/${BASE_RAW}"
+# 本地缓存目录: 首次成功下载后落盘, 之后离线可用 (labs/11 同款模式)
+CACHE_DIR="manifests/cache"
+# controller 镜像: 注意 v8.2.0 tag 的 setup 清单里写的是 v8.0.1 (上游如此),
+# -> 先用 ../../scripts/load_images.sh registry.k8s.io/sig-storage/snapshot-controller:v8.0.1
+#    预载到 kind 节点, 否则节点直拉 registry.k8s.io 必失败
 
 step() { echo; echo "=====> [$1] $2"; }
 
@@ -35,22 +41,39 @@ driver_of_pvc() {
     kubectl get sc "${sc}" -o jsonpath='{.provisioner}' 2>/dev/null || echo ""
 }
 
+# 下载并 apply 一个远程清单: 本地缓存优先, 然后 raw -> jsdelivr -> gh-proxy
+# 三级回退; 全部失败则提示把文件放进缓存目录即可离线使用
+apply_remote() {
+    local rel="$1"
+    local cache="${CACHE_DIR}/$(basename "${rel}")"
+    if [ -f "${cache}" ]; then
+        echo "[cache] 使用本地缓存 ${cache}"
+        kubectl apply -f "${cache}"
+        return
+    fi
+    if ! kubectl apply -f "${BASE_RAW}/${rel}" \
+        && ! kubectl apply -f "${BASE_CDN}/${rel}" \
+        && ! kubectl apply -f "${BASE_PROXY}/${rel}"; then
+        echo "❌ 三条下载通道全部失败: ${rel}" >&2
+        echo "   手动下载后放到 ${cache} 即可离线使用" >&2
+        return 1
+    fi
+}
+
 # ----------------------------- 1. 安装 CRD + snapshot-controller -----------------------------
 do_crd() {
-    step "crd" "安装 VolumeSnapshot 等 CRD (github raw, 失败自动换 jsdelivr CDN)"
+    step "crd" "安装 VolumeSnapshot 等 CRD (本地缓存优先 -> raw -> jsdelivr -> gh-proxy)"
     for f in volumesnapshotclasses volumesnapshots volumesnapshotcontents; do
-        kubectl apply -f "${BASE_RAW}/client/config/crd/snapshot.storage.k8s.io_${f}.yaml" \
-            || kubectl apply -f "${BASE_CDN}/client/config/crd/snapshot.storage.k8s.io_${f}.yaml"
+        apply_remote "client/config/crd/snapshot.storage.k8s.io_${f}.yaml"
     done
 
     step "crd" "部署 snapshot-controller (v8.x 清单固定装在 kube-system)"
-    # 若 PullImage 失败: ../../scripts/load_images.sh registry.k8s.io/sig-storage/snapshot-controller:v8.2.0
+    # 若 PullImage 失败: ../../scripts/load_images.sh registry.k8s.io/sig-storage/snapshot-controller:v8.0.1
     # v8.x 清单拆成 rbac + setup 两个文件 (旧单文件路径已 404),
     # 且 Deployment/RBAC 的 metadata 里写死了 namespace: kube-system
     CTRL_NS="kube-system"
     for f in rbac-snapshot-controller.yaml setup-snapshot-controller.yaml; do
-        kubectl apply -f "${BASE_RAW}/deploy/kubernetes/snapshot-controller/${f}" \
-            || kubectl apply -f "${BASE_CDN}/deploy/kubernetes/snapshot-controller/${f}"
+        apply_remote "deploy/kubernetes/snapshot-controller/${f}"
     done
     kubectl -n "${CTRL_NS}" rollout status deploy/snapshot-controller --timeout=120s
 

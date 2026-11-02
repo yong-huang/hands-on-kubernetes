@@ -1,0 +1,48 @@
+# =============================================================================
+# 10 · pyshop-api 指标字典（机读版）
+# 作用：谁在维护哪些指标、什么含义、告警挂在哪——与 /metrics 实际暴露
+# 集合 diff=0 是本实验的硬验收（字典多一条=文档骗人，少一条=指标失控）。
+# schema: name / type / unit / labels / meaning / alert
+# =============================================================================
+metrics:
+  - name: pyshop_http_requests_total
+    type: counter
+    unit: requests
+    labels: [method, endpoint, status]
+    meaning: 每个接口累计处理的 HTTP 请求数（中间件统一打点）
+    alert: alerts/http-error-rate.yml
+
+  - name: pyshop_orders_total
+    type: counter
+    unit: orders
+    labels: [status]            # ok / rejected
+    meaning: 下单结果累计数；rejected/total 即业务拒绝率
+    alert: alerts/order-reject-rate.yml
+
+  - name: pyshop_payments_total
+    type: counter
+    unit: payments
+    labels: [status]            # ok / failed
+    meaning: 支付结果累计数；failed 为网关失败路径
+    alert: alerts/payment-fail-rate.yml
+
+  - name: pyshop_jobs_queue_depth
+    type: gauge
+    unit: jobs
+    labels: []
+    meaning: 后台任务瞬时队列深度（饱和度信号）
+    alert: alerts/jobs-queue-backlog.yml
+
+  - name: pyshop_request_duration_seconds
+    type: histogram
+    unit: seconds
+    labels: [endpoint]
+    meaning: 请求耗时分桶（延迟信号；桶边界 0.05~30s）
+    alert: alerts/latency-p95.yml
+
+  - name: pyshop_payment_duration_seconds
+    type: summary
+    unit: seconds
+    labels: [outcome]           # ok / failed
+    meaning: 支付耗时（count/sum；Python 客户端无 quantile 序列）
+    alert: 无（平均耗时仅作参考）

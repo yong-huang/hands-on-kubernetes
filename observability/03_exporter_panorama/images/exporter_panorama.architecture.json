@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Exporter 全景：六路抓取的翻译官布局",
+    "locale": "zh-CN",
+    "output": "observability/03_exporter_panorama/images/exporter_panorama.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "pyshop",
+      "type": "backend",
+      "label": "pyshop-api :8000",
+      "sublabel": "实验 01 的业务指标",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        200,
+        80
+      ]
+    },
+    {
+      "id": "nodeexp",
+      "type": "backend",
+      "label": "node-exporter :9100",
+      "sublabel": "宿主层 + textfile 自定义指标",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        210,
+        86
+      ]
+    },
+    {
+      "id": "blackbox",
+      "type": "security",
+      "label": "blackbox-exporter :9115",
+      "sublabel": "黑盒探针：探 pyshop /healthz",
+      "pos": [
+        40,
+        430
+      ],
+      "size": [
+        220,
+        86
+      ]
+    },
+    {
+      "id": "pgexp",
+      "type": "database",
+      "label": "postgres-exporter :9187",
+      "sublabel": "翻译 PostgreSQL 内部状态",
+      "pos": [
+        380,
+        430
+      ],
+      "size": [
+        230,
+        86
+      ]
+    },
+    {
+      "id": "redisexp",
+      "type": "database",
+      "label": "redis_exporter :9121",
+      "sublabel": "翻译 Redis 内部状态",
+      "pos": [
+        380,
+        60
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "prom",
+      "type": "database",
+      "label": "Prometheus :9091",
+      "sublabel": "六路抓取 → TSDB",
+      "pos": [
+        700,
+        230
+      ],
+      "size": [
+        210,
+        96
+      ],
+      "tag": "周期 5s"
+    },
+    {
+      "id": "verify",
+      "type": "external",
+      "label": "targets 断言",
+      "sublabel": "6/6 全 up + probe_success",
+      "pos": [
+        970,
+        230
+      ],
+      "size": [
+        200,
+        90
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "pgexp",
+      "to": "blackbox",
+      "labelDy": 24
+    },
+    {
+      "from": "nodeexp",
+      "to": "prom",
+      "label": "宿主指标"
+    },
+    {
+      "from": "pyshop",
+      "to": "prom",
+      "label": "业务指标",
+      "toSide": "top",
+      "labelDy": -16
+    },
+    {
+      "from": "redisexp",
+      "to": "prom",
+      "label": "Redis 状态"
+    },
+    {
+      "from": "blackbox",
+      "to": "prom",
+      "label": "探针结果",
+      "toSide": "bottom"
+    },
+    {
+      "from": "pgexp",
+      "to": "prom",
+      "label": "pg_ 序列"
+    },
+    {
+      "from": "prom",
+      "to": "verify",
+      "label": "targets API"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "exporter 的本质",
+      "items": [
+        "把第三方系统的内部状态翻译成 /metrics 文本",
+        "探针型（blackbox）从外部看服务，翻译型（pg/redis）从内部看状态",
+        "textfile 是零 SDK 门槛的自定义口：会 echo 就能贡献指标"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "blackbox 三段 relabel",
+      "items": [
+        "抓取目标改写为 __param_target（要探的地址）",
+        "instance 标签改为被探测地址（时序归属正确）",
+        "__address__ 改写为探针器本体（真正被抓的人）"
+      ]
+    }
+  ]
+}

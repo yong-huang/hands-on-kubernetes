@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "直方图分位数：已知分布 → 桶累计 → 插值 → 对拍",
+    "locale": "zh-CN",
+    "output": "observability/07_histogram_quantile/images/quantile_math.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "burst",
+      "type": "external",
+      "label": "已知分布压测 1000 发",
+      "sublabel": "80% × 0.2s + 20% × 2.0s",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        220,
+        90
+      ]
+    },
+    {
+      "id": "buckets",
+      "type": "database",
+      "label": "桶累计",
+      "sublabel": "le=0.25 → 80% · le=2.5 → 100%",
+      "pos": [
+        350,
+        230
+      ],
+      "size": [
+        220,
+        90
+      ]
+    },
+    {
+      "id": "interp",
+      "type": "backend",
+      "label": "histogram_quantile 插值",
+      "sublabel": "0.25+(0.95-0.80)/0.20×2.25 = 1.9375s",
+      "pos": [
+        660,
+        230
+      ],
+      "size": [
+        260,
+        90
+      ]
+    },
+    {
+      "id": "true95",
+      "type": "external",
+      "label": "理论真值 P95 = 2.0s",
+      "sublabel": "排序后第 950 个样本",
+      "pos": [
+        980,
+        110
+      ],
+      "size": [
+        200,
+        86
+      ]
+    },
+    {
+      "id": "apdex",
+      "type": "external",
+      "label": "apdex(0.5) 复算",
+      "sublabel": "(800+0.5×200)/1000 = 0.90",
+      "pos": [
+        980,
+        340
+      ],
+      "size": [
+        200,
+        86
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "burst",
+      "to": "buckets",
+      "label": "落桶",
+      "variant": "emphasis"
+    },
+    {
+      "from": "buckets",
+      "to": "interp",
+      "label": "线性插值"
+    },
+    {
+      "from": "interp",
+      "to": "apdex",
+      "label": "同源桶复算"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "插值为什么会偏",
+      "items": [
+        "histogram_quantile 假设桶内均匀分布",
+        "真值 2.0s 在 le=2.5 桶的顶端，插值算出桶内 95% 位置 1.9375s",
+        "桶越宽偏差越大——桶边界设计是精度上限"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Summary 对照结论",
+      "items": [
+        "Python 客户端 Summary 无 quantile 序列（实测）",
+        "分位数只能靠 Histogram + 插值",
+        "Summary 的 count/sum 可跨实例聚合，分位数不可"
+      ]
+    }
+  ]
+}

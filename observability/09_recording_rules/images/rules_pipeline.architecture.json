@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "RED 三层分层：原始 → 中间层 → 告警就绪",
+    "locale": "zh-CN",
+    "output": "observability/09_recording_rules/images/rules_pipeline.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "raw",
+      "type": "database",
+      "label": "原始序列",
+      "sublabel": "pyshop_http_requests_total（按 endpoint×status）",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        230,
+        90
+      ]
+    },
+    {
+      "id": "l1",
+      "type": "backend",
+      "label": "中间层 endpoint:*",
+      "sublabel": "rate5m 速率 + 错误率（面板复用）",
+      "pos": [
+        370,
+        230
+      ],
+      "size": [
+        240,
+        90
+      ],
+      "tag": "5s 评估"
+    },
+    {
+      "id": "l2",
+      "type": "backend",
+      "label": "告警就绪 job:*",
+      "sublabel": "job 请求速率 + 错误率（阈值直接用）",
+      "pos": [
+        700,
+        230
+      ],
+      "size": [
+        250,
+        90
+      ]
+    },
+    {
+      "id": "promtool",
+      "type": "security",
+      "label": "promtool check + test",
+      "sublabel": "语法门禁 + 8 用例单测",
+      "pos": [
+        370,
+        440
+      ],
+      "size": [
+        240,
+        80
+      ]
+    },
+    {
+      "id": "equal",
+      "type": "external",
+      "label": "等价性断言",
+      "sublabel": "中间层 vs 全量 ≤5%（评估时点偏差）",
+      "pos": [
+        700,
+        60
+      ],
+      "size": [
+        250,
+        86
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "l1",
+      "to": "l2",
+      "label": "sum by (job) 聚合"
+    },
+    {
+      "from": "l2",
+      "to": "equal",
+      "label": "对拍"
+    },
+    {
+      "from": "promtool",
+      "to": "l1",
+      "label": "先过门禁"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "为什么分层",
+      "items": [
+        "大面板每次查询都重算 rate——中间层落 TSDB 后查询变成取数",
+        "告警阈值写在中间层之上，改阈值不用动表达式",
+        "命名规范 <层级>:<作业>:<运算> 让 lint 可机检"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "两个实测认知",
+      "items": [
+        "中间层与全量对拍有 ~1% 差：规则值是上个评估周期的，属正常",
+        "错误率的分子分母要同维度（本例 404 全在 /nope，/orders 无 4xx）"
+      ]
+    }
+  ]
+}

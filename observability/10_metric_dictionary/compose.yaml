@@ -1,0 +1,29 @@
+# =============================================================================
+# 10 · ⛓️ 指标字典与黄金四信号 —— 编排文件
+# 最小栈 + 业务流量（含被拒单/支付/后台任务，让四信号全部有数据）。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    container_name: pyshop-api
+    ports: ["8000:8000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+networks:
+  obs-net:

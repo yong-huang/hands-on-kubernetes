@@ -1,0 +1,73 @@
+{
+ "generated_at": "2026-11-02 00:18:09",
+ "signals": {
+  "延迟 latency": [
+   {
+    "expr": "histogram_quantile(0.5, rate(pyshop_request_duration_seconds_bucket[5m]))",
+    "series": 7,
+    "sample": "0.025"
+   },
+   {
+    "expr": "histogram_quantile(0.9, rate(pyshop_request_duration_seconds_bucket[5m]))",
+    "series": 7,
+    "sample": "0.045000000000000005"
+   },
+   {
+    "expr": "histogram_quantile(0.99, rate(pyshop_request_duration_seconds_bucket[5m]))",
+    "series": 7,
+    "sample": "0.0495"
+   }
+  ],
+  "流量 traffic": [
+   {
+    "expr": "rate(pyshop_http_requests_total[5m])",
+    "series": 7,
+    "sample": "0.024198995689463626"
+   },
+   {
+    "expr": "sum by (endpoint) (rate(pyshop_http_requests_total[5m]))",
+    "series": 7,
+    "sample": "0.02419966226725325"
+   },
+   {
+    "expr": "sum(rate(pyshop_http_requests_total[5m]))",
+    "series": 1,
+    "sample": "0.40807218947887947"
+   }
+  ],
+  "错误 errors": [
+   {
+    "expr": "sum(rate(pyshop_http_requests_total{status=~\"4..\"}[5m]))",
+    "series": 1,
+    "sample": "0.016134441333748094"
+   },
+   {
+    "expr": "pyshop_orders_total{status=\"rejected\"}",
+    "series": 1,
+    "sample": "3"
+   },
+   {
+    "expr": "sum by (status) (rate(pyshop_http_requests_total[5m]))",
+    "series": 2,
+    "sample": "0.3919712991738917"
+   }
+  ],
+  "饱和度 saturation": [
+   {
+    "expr": "pyshop_jobs_queue_depth",
+    "series": 1,
+    "sample": "0"
+   },
+   {
+    "expr": "avg_over_time(pyshop_jobs_queue_depth[5m])",
+    "series": 1,
+    "sample": "0.14285714285714285"
+   },
+   {
+    "expr": "max_over_time(pyshop_jobs_queue_depth[5m])",
+    "series": 1,
+    "sample": "1"
+   }
+  ]
+ }
+}

@@ -1,0 +1,190 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Prometheus 抓取管线：file_sd 动态发现 + relabel 标签工程",
+    "locale": "zh-CN",
+    "output": "observability/02_prometheus_scraping/images/scrape_pipeline.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "promyml",
+      "type": "backend",
+      "label": "prometheus.yml",
+      "sublabel": "抓取周期 / 超时 / relabel 注入 env",
+      "pos": [
+        40,
+        240
+      ],
+      "size": [
+        220,
+        90
+      ]
+    },
+    {
+      "id": "promtool",
+      "type": "external",
+      "label": "promtool check config",
+      "sublabel": "镜像内置 · 提交前门禁",
+      "pos": [
+        40,
+        430
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "targets",
+      "type": "backend",
+      "label": "targets/*.yml",
+      "sublabel": "file_sd 监听目录 · 脚本改写",
+      "pos": [
+        360,
+        40
+      ],
+      "size": [
+        210,
+        90
+      ],
+      "tag": "动态发现"
+    },
+    {
+      "id": "pyshop",
+      "type": "backend",
+      "label": "pyshop-api 容器",
+      "sublabel": "static_config 直写 :8000/metrics",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        210,
+        86
+      ]
+    },
+    {
+      "id": "pyshop2",
+      "type": "backend",
+      "label": "pyshop-api-2 副本",
+      "sublabel": "运行中加进 targets.yml",
+      "pos": [
+        360,
+        440
+      ],
+      "size": [
+        210,
+        80
+      ]
+    },
+    {
+      "id": "prom",
+      "type": "database",
+      "label": "Prometheus :9090",
+      "sublabel": "抓取 → TSDB → /api/v1",
+      "pos": [
+        660,
+        230
+      ],
+      "size": [
+        220,
+        96
+      ],
+      "tag": "抓取周期 5s"
+    },
+    {
+      "id": "client-t",
+      "type": "external",
+      "label": "targets 断言",
+      "sublabel": "全 up · 动态 ≤2 周期",
+      "pos": [
+        970,
+        110
+      ],
+      "size": [
+        200,
+        100
+      ]
+    },
+    {
+      "id": "client-q",
+      "type": "external",
+      "label": "PromQL 断言",
+      "sublabel": "env=local 可查 · 双源一致",
+      "pos": [
+        970,
+        360
+      ],
+      "size": [
+        200,
+        100
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "promtool",
+      "to": "promyml",
+      "label": "语法校验",
+      "variant": "emphasis"
+    },
+    {
+      "from": "promyml",
+      "to": "prom",
+      "label": "启动加载",
+      "labelDy": 18
+    },
+    {
+      "from": "targets",
+      "to": "prom",
+      "label": "file_sd 轮询",
+      "variant": "emphasis"
+    },
+    {
+      "from": "pyshop",
+      "to": "prom",
+      "label": "Pull /metrics",
+      "toSide": "top",
+      "labelDy": 40
+    },
+    {
+      "from": "pyshop2",
+      "to": "prom",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "label": "动态副本"
+    },
+    {
+      "from": "prom",
+      "to": "client-t",
+      "label": "targets API"
+    },
+    {
+      "from": "prom",
+      "to": "client-q",
+      "label": "PromQL"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "两条发现路径",
+      "items": [
+        "static_config：写死在 prometheus.yml，改完要重载",
+        "file_sd：盯一个 JSON/YAML 目录，改文件 ≤2 周期自动生效",
+        "本实验的动态增副本就是走 file_sd 演示"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "relabel 两条纪律",
+      "items": [
+        "relabel_configs 改的是 target 标签，写进每条时序",
+        "honor_labels 决定冲突时信谁的——默认信 Prometheus",
+        "改完配置先过 promtool，别让生产实例吃语法错误"
+      ]
+    }
+  ]
+}

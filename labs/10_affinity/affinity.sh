@@ -8,6 +8,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"   # 切到实验根目录, 使 manifests/ 相对路径生效
+../../scripts/ensure_cluster.sh k8s-learn   # 锁定目标集群: 防多项目共用的上下文漂移
 
 # ----------------------------- 全局配置 -----------------------------
 NAMESPACE="default"
@@ -18,6 +19,10 @@ step() { echo; echo "=====> [$1] $2"; }
 # ----------------------------- 1. 节点打标签 -----------------------------
 do_label() {
     step "label" "给节点打上 zone / disktype 标签 (nodeAffinity 依赖它们)"
+    # 预载演示镜像到全部节点(离线兜底): 控制面节点本地通常没有 nginx:1.25,
+    # 现场拉取受国内网络影响易超时; 失败不阻塞, 节点仍可尝试自行拉取
+    ../../scripts/load_images.sh nginx:1.25 \
+        || echo "⚠️ 镜像预载失败, 继续执行 (节点将现场拉取, 可能较慢)"
     # 取前两个 worker 节点 (kind 集群 control-plane 不跑业务 Pod, 有污点)
     local nodes
     nodes=$(kubectl get nodes -o jsonpath='{.items[*].metadata.name}' \

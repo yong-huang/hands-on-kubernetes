@@ -47,10 +47,15 @@ fi
 # 镜像源路径: nginx:1.25 -> docker.m.daocloud.io/library/nginx:1.25
 #             curlimages/curl:8.8.0 -> docker.m.daocloud.io/curlimages/curl:8.8.0
 #             registry.k8s.io/x/y -> k8s.m.daocloud.io/x/y (daocloud 专用 K8s 源)
+#             ghcr.io/x/y -> ghcr.m.daocloud.io/x/y; quay.io/x/y -> quay.m.daocloud.io/x/y
 mirror_ref() {
     local img="$1"
     if [[ "$img" == registry.k8s.io/* ]]; then
         echo "k8s.m.daocloud.io/${img#registry.k8s.io/}"
+    elif [[ "$img" == ghcr.io/* ]]; then
+        echo "ghcr.m.daocloud.io/${img#ghcr.io/}"
+    elif [[ "$img" == quay.io/* ]]; then
+        echo "quay.m.daocloud.io/${img#quay.io/}"
     elif [[ "$img" == */* ]]; then
         echo "${MIRROR}/${img}"
     else
@@ -59,12 +64,21 @@ mirror_ref() {
 }
 
 # ctr 内的完整引用: nginx:1.25 -> docker.io/library/nginx:1.25
+#                  curlimages/curl -> docker.io/curlimages/curl
+#                  registry.k8s.io/x/y、reg.kyverno.io/x/y、mirror.gcr.io/x/y -> 原样保留
+# 判据: 没有斜杠 = 官方镜像 (补 library); 有斜杠时第一段含 ./: 才是 registry 域名
+# (注意: nginx:1.14.2 这类"名字里带版本号点号"的串里没有斜杠, 走第一分支)
 cri_ref() {
-    local img="$1"
-    if [[ "$img" == */* ]]; then
-        echo "docker.io/${img}"
-    else
+    local img="$1" host
+    if [[ "$img" != */* ]]; then
         echo "docker.io/library/${img}"
+        return
+    fi
+    host="${img%%/*}"
+    if [[ "$host" == *.* || "$host" == *:* || "$host" == "localhost" ]]; then
+        echo "${img}"
+    else
+        echo "docker.io/${img}"
     fi
 }
 
@@ -87,8 +101,12 @@ for img in "${IMAGES[@]}"; do
 done
 
 echo "==== 2. 获取集群节点 ===="
-NODES=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="Hostname")].address}')
-[ -z "$NODES" ] && { echo "[error] 没有可用节点, 集群 ${CLUSTER_NAME} 是否在运行?"; exit 1; }
+# 节点列表按 CLUSTER_NAME 的上下文取, 不受当前 kubectl 上下文漂移影响
+# (多项目共用本机 daemon 时, 当前上下文可能正指向别的集群 —— 2026-10-28 实测踩过:
+#  预载跑着跑着上下文被切走, 镜像灌进了别人的集群)
+NODES=$(kubectl --context "kind-${CLUSTER_NAME}" get nodes \
+    -o jsonpath='{.items[*].status.addresses[?(@.type=="Hostname")].address}' 2>/dev/null || true)
+[ -z "$NODES" ] && { echo "[error] 拿不到集群 ${CLUSTER_NAME} 的节点 (上下文 kind-${CLUSTER_NAME} 不可用?), 集群是否在运行?"; exit 1; }
 echo "节点: ${NODES}"
 
 echo "==== 3. 导入镜像到所有节点 ===="

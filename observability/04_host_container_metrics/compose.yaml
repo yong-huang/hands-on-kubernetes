@@ -1,0 +1,38 @@
+# =============================================================================
+# 04 · 宿主与容器指标 —— 编排文件
+# node-exporter（宿主层，textfile collector 开启）+ Prometheus（查询断言）
+# + pyshop-api（容器层指标的被观测对象）。
+# 容器指标来源取舍：gcr.io/cadvisor 被墙（实测 HTTP 000）→ 用
+# docker stats 解析脚本写 textfile 替代；K8s 侧在实验 21 用 kubelet
+# 内置 cAdvisor 补齐，本实验先在 docker 环境把链路打通。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    ports: ["8000:8000"]
+    networks: [obs-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9091:9090"                      # ⚠️ 宿主 9090 被 Clash 占用（实验 02 踩坑）
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/host/root"
+      - "--collector.textfile.directory=/textfile"
+    volumes:
+      - /proc:/host/proc:ro              # 采的是 OrbStack Linux VM 的 /proc（不是 macOS）
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+      - ./textfile:/textfile             # docker stats 解析结果写到这里
+    networks: [obs-net]
+
+networks:
+  obs-net:

@@ -1,0 +1,41 @@
+# =============================================================================
+# 02 · Prometheus 抓取工程 —— 编排文件
+# 两个服务：pyshop-api（实验 01 的 SUT，这里装进容器）+ Prometheus。
+# pyshop-api-2 只在动态发现演示时被脚本单独拉起，平时不占资源。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app          # 复用实验 01 的应用与镜像定义
+    ports:
+      - "8000:8000"                      # 宿主机直接 curl 做流量注入
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest        # 已实测拉取（latest）
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/prometheus/targets:/etc/prometheus/targets:ro   # file_sd 监听目录
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy       # 等被抓对象健康再启动抓取
+
+  pyshop-api-2:
+    build: ../01_pyshop_api/app
+    networks: [obs-net]
+    profiles: ["scale"]                  # 带 profile：compose up 默认不起它
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  obs-net:

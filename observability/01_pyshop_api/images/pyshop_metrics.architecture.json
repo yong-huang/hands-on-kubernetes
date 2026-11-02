@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "pyshop-api：四种指标类型的落点与暴露",
+    "locale": "zh-CN",
+    "output": "observability/01_pyshop_api/images/pyshop_metrics.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "traffic",
+      "type": "external",
+      "label": "业务流量 / hey 压测",
+      "sublabel": "POST /orders ×100 等",
+      "pos": [40, 210],
+      "size": [190, 78]
+    },
+    {
+      "id": "mw",
+      "type": "backend",
+      "label": "HTTP 中间件",
+      "sublabel": "每请求统一打点（无遗漏）",
+      "pos": [300, 210],
+      "size": [210, 86],
+      "tag": "Counter + Histogram"
+    },
+    {
+      "id": "orders",
+      "type": "backend",
+      "label": "POST /orders",
+      "sublabel": "Counter pyshop_orders_total{status=ok|rejected}",
+      "pos": [590, 60],
+      "size": [250, 78]
+    },
+    {
+      "id": "payments",
+      "type": "backend",
+      "label": "POST /payments",
+      "sublabel": "Summary pyshop_payment_duration_seconds",
+      "pos": [590, 180],
+      "size": [250, 78]
+    },
+    {
+      "id": "jobs",
+      "type": "backend",
+      "label": "POST /jobs",
+      "sublabel": "Gauge pyshop_jobs_queue_depth",
+      "pos": [590, 300],
+      "size": [250, 78]
+    },
+    {
+      "id": "slow",
+      "type": "backend",
+      "label": "GET /slow?delay=",
+      "sublabel": "延迟注入 → Histogram 中桶",
+      "pos": [300, 360],
+      "size": [210, 78]
+    },
+    {
+      "id": "metrics",
+      "type": "database",
+      "label": "GET /metrics",
+      "sublabel": "文本协议暴露全部序列",
+      "pos": [910, 210],
+      "size": [200, 86]
+    }
+  ],
+  "connections": [
+    { "from": "traffic", "to": "mw", "label": "全部请求", "variant": "emphasis" },
+    { "from": "mw", "to": "orders" },
+    { "from": "mw", "to": "payments" },
+    { "from": "mw", "to": "jobs" },
+    { "from": "traffic", "to": "slow", "label": "?delay= 注入" },
+    { "from": "orders", "to": "metrics" },
+    { "from": "payments", "to": "metrics" },
+    { "from": "jobs", "to": "metrics" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "四种类型一句话",
+      "items": [
+        "Counter 只增不减：请求数、订单数",
+        "Gauge 瞬时值：队列深度可增可减",
+        "Histogram 服务端分桶：bucket/sum/count 三件套",
+        "Summary 客户端算好：Python 客户端只有 count/sum"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "标签纪律",
+      "items": [
+        "endpoint/method/status 全是低基数维度",
+        "用户 ID 这类高基数标签进了就是基数炸弹（实验 22/26）",
+        "exposition 标签按字母序排列：endpoint 在 method 前"
+      ]
+    }
+  ]
+}
