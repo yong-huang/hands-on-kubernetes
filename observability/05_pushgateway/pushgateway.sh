@@ -11,6 +11,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PG_URL="http://localhost:9093"
 PROMCLIENT=""   # do_up 时定位 venv python

@@ -11,6 +11,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PROM_URL="http://localhost:9091"
 
@@ -49,13 +52,26 @@ EOF
 
 do_traffic() {
     step "traffic" "制造流量：两轮压测（orders×60 / slow×10 / jobs×20）"
+    # 目标端口是 compose 版发布的 8000 (实验 01 的裸进程版本才是 9000);
+    # 注入失败不能静默吞掉 —— 否则 quiz 全题 0 序列, 排查无从下手
     for round in 1 2; do
         hey -n 60 -c 3 -m POST -d '{"amount": 5}' -H "Content-Type: application/json" \
-            http://localhost:8000/orders >/dev/null 2>&1 || true
-        hey -n 10 -c 2 "http://localhost:8000/slow?delay=1" >/dev/null 2>&1 || true
-        hey -n 20 -c 4 -m POST http://localhost:8000/jobs >/dev/null 2>&1 || true
+            http://localhost:8000/orders >/dev/null || echo "[warn] orders 一轮失败"
+        hey -n 10 -c 2 "http://localhost:8000/slow?delay=1" >/dev/null || echo "[warn] slow 一轮失败"
+        hey -n 20 -c 4 -m POST http://localhost:8000/jobs >/dev/null || echo "[warn] jobs 一轮失败"
         sleep 12    # 拉开样本间距，保证 [2m] 窗口内有多个采样点
     done
+    # 注入结果自校验: /orders 计数器应 ≥100 (两轮共 120)
+    # 计数器暴露可能带小数 (如 120.0): 先剥小数再比较, 且剥与默认值分两步写
+    local got
+    got=$(curl -sf -m 3 http://localhost:8000/metrics \
+        | awk '/^pyshop_orders_total\{status="ok"\}/ {print $NF; exit}')
+    got=${got%%.*}
+    got=${got:-0}
+    if [ "$got" -lt 100 ]; then
+        echo "!! orders 注入不足 (实际 ${got}/120) —— 检查目标端口与应用是否在跑" >&2
+        exit 1
+    fi
     sleep 6
     echo "流量完成，等最后一个抓取周期"
     sleep 6

@@ -12,6 +12,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PROM_URL="http://localhost:9091"
 TEXTFILE="textfile/container_stats.prom"
@@ -43,6 +46,18 @@ do_host_check() {
     step "host-check" "宿主层三类指标抽样：node-exporter 值 vs VM 内 /proc 实际值"
     # node-exporter 采集的是 OrbStack Linux VM（宿主 macOS 的虚拟机），挂载
     # 了 VM 的 /proc 与 /sys；对照组直接读同一份文件，两边应当一致。
+
+    # Prometheus 首次抓取有一个抓取周期的延迟, 栈刚起就查询会拿到空结果 ——
+    # 轮询等 node_load1 首个样本入库 (同一批抓取里 ②③ 的指标也随之就绪)
+    local waited=0
+    while [ -z "$(prom_query 'node_load1')" ] && [ "$waited" -lt 60 ]; do
+        sleep 5; waited=$((waited + 5))
+        echo "  等待 node-exporter 首个样本入库 (${waited}s/60s)..."
+    done
+    if [ -z "$(prom_query 'node_load1')" ]; then
+        echo "!! 60s 内 node_load1 仍无样本: 检查 prometheus targets (http://localhost:9091/targets)"
+        return 1
+    fi
 
     echo "--- ① 系统负载 node_load1 vs /proc/loadavg ---"
     local ne_load
@@ -117,13 +132,14 @@ PY
 do_cross_check() {
     step "cross-check" ".prom 值 vs 独立 docker stats 抽样（误差 ≤10%）"
     local fail=0
-    # 用 pyshop-api 做对照对象：内存比 CPU 稳定，先比内存
-    local prom_mem
-    prom_mem=$(grep 'pyshop-api' "$TEXTFILE" | grep mem_used | awk '{print $NF}')
-    local stats_mem_raw
     # 自动容器名带项目前缀，先经 compose 解析（docker stats 不支持 --filter）
     local cn
     cn=$(docker compose ps -q pyshop-api | xargs docker inspect -f '{{.Name}}' | sed 's|^/||')
+    # grep 必须锁死完整容器名: 'pyshop-api' 是本实验容器名的子串, 且 02 号实验的
+    # 同名服务也可能在跑 —— 松匹配会抓到多条序列, 数值比较直接出错
+    local prom_mem
+    prom_mem=$(grep "name=\"$cn\"" "$TEXTFILE" | grep mem_used | awk '{print $NF}')
+    local stats_mem_raw
     stats_mem_raw=$(docker stats --no-stream --format '{{.MemUsage}}' "$cn")
     local stats_mem
     stats_mem=$(python3 - "$stats_mem_raw" <<'PY'
@@ -141,7 +157,7 @@ PY
 
     # CPU 波动大，只验证量级合理（0 ≤ 值 ≤ 核数×100）
     local prom_cpu
-    prom_cpu=$(grep 'pyshop-api' "$TEXTFILE" | grep cpu_percent | awk '{print $NF}')
+    prom_cpu=$(grep "name=\"$cn\"" "$TEXTFILE" | grep cpu_percent | awk '{print $NF}')
     echo "[CPU] .prom: ${prom_cpu}%（两个采样点间 CPU 波动属正常，量级校验）"
     awk -v c="$prom_cpu" 'BEGIN { if (c < 0 || c > 1600) exit 1 }' \
         && echo "    [ok] 在合理量级内" || { echo "    [FAIL]"; fail=1; }
@@ -151,9 +167,13 @@ PY
 
 do_no_residue() {
     step "no-residue" "停掉 pyshop-api 后重跑 stats-export，指标不得残留"
+    # 残留检查要锁死完整容器名(02 号实验的裸 pyshop-api 在跑时, 松匹配会把
+    # 别人家的序列当成"残留"); 容器名必须在 stop 之前解析
+    local cn
+    cn=$(docker compose ps -q pyshop-api | xargs docker inspect -f '{{.Name}}' | sed 's|^/||')
     docker compose stop pyshop-api >/dev/null
     do_stats_export
-    if grep -q 'pyshop-api' "$TEXTFILE"; then
+    if [ -n "$cn" ] && grep -q "name=\"$cn\"" "$TEXTFILE"; then
         echo "    [FAIL] pyshop-api 已停但指标仍残留"; return 1
     fi
     echo "    [ok] 已停容器不再出现（列表驱动生效）"

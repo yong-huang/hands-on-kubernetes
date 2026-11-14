@@ -8,6 +8,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PROM_URL="http://localhost:9091"
 REPORT_DIR="reports"
@@ -16,7 +19,15 @@ step() { echo; echo "=====> [$1] $2"; }
 
 do_up() {
     step "up" "compose 起栈"
-    docker compose up -d --build
+    # ⚠️ 宿主 8000 若被其他项目的进程占用 (如 Historia dev server), pyshop-api
+    # 会起不来而 prometheus 正常 —— 后续 diff 拿到的就是别人家的 404, 无从排查。
+    # 这里必须响亮失败。
+    if ! docker compose up -d --build; then
+        echo "!! compose up 失败: 检查 8000 端口占用 (lsof -i :8000)" >&2
+        exit 1
+    fi
+    docker compose ps --status=running pyshop-api | grep -q pyshop-api \
+        || { echo "!! pyshop-api 未在运行 (8000 端口被占?)" >&2; exit 1; }
     local waited=0
     until curl -sf -m 2 "$PROM_URL/-/ready" >/dev/null; do
         sleep 2; waited=$((waited + 2))

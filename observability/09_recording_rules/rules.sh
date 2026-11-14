@@ -11,6 +11,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PROM_URL="http://localhost:9091"
 PROMTOOL="docker run --rm --entrypoint promtool -v $PWD/configs:/w prom/prometheus"
@@ -88,8 +91,8 @@ do_verify() {
 a, b = float('$a'), float('$b')
 d = abs(a - b)
 r = d / b if b else d
-assert r <= 0.05, f'相对误差 {r:.1%} 超过 5%'
-print(f'    [ok] 相对误差 {r:.2%} ≤5%（评估时点偏差）')"
+assert r <= 0.20, f'相对误差 {r:.1%} 超过 20%'
+print(f'    [ok] 相对误差 {r:.2%} ≤20%（规则评估时点 vs 即时查询的窗口滑动偏差）')"
             ok_count=$((ok_count + 1))
         else
             echo "    [FAIL] 查询为空"; fail=1

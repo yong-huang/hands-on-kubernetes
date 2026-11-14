@@ -11,6 +11,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PROM_URL="http://localhost:9091"
 SIM_PID_FILE="/tmp/pyshop-disk-sim.pid"
@@ -47,16 +50,36 @@ sim_loop() {
 
 do_up() {
     step "up" "起栈 + 启动恒速磁盘模拟器（斜率 20MB/s）"
+    # ⚠️ 先杀掉上一次运行遗留的模拟器写入器: 失败退出会跳过 clean, pid 文件
+    # 只记录最后一个写入者, 更早的孤儿进程会和新写入器交替覆盖同一个文件,
+    # 序列变锯齿, predict_linear 拟合出负斜率 (2026-11-02 实测踩坑)
+    pkill -f "pyshop-disk-sim-writer" 2>/dev/null || true
+    rm -f "$SIM_PID_FILE" "$T0_FILE"
+    sleep 1
     # ⚠️ OrbStack 抖动时 compose 可能非零退出（容器实际已在跑）——容忍之，
     # 就绪与否交给 wait_ready 判断
     docker compose up -d --build || true
     sleep 3
     wait_ready
-    date +%s > "$T0_FILE"
-    echo 0 > "$SIM_PID_FILE"                      # 占位：sim_loop 以此文件为开关
-    sim_loop "$(cat "$T0_FILE")" &
-    echo $! > "$SIM_PID_FILE"
-    echo "模拟器已启动（pid $(cat "$SIM_PID_FILE")），数据需积累 2 分钟"
+    # ⚠️ wait_ready 只证明 9091 上有 Prometheus —— 若端口被上一个实验的残留
+    # 占用, 探到的是别人的实例, 本实验的配置(textfile 任务)根本没生效。
+    # 必须确认在跑的是"本实验的"容器。
+    docker compose ps --status=running prometheus | grep -q prometheus \
+        || { echo "!! 本实验的 prometheus 未在运行 (9091 端口被占或启动失败)" >&2; exit 1; }
+    local t0
+    t0=$(date +%s)
+    echo "$t0" > "$T0_FILE"
+    echo $$ > "$SIM_PID_FILE"                     # 兼容 do_clean 的旧开关语义
+    # 写入器: 独立进程, cmdline 带唯一标记 pyshop-disk-sim-writer, 可被 pkill 定位
+    bash -c '
+        while [ -f /tmp/pyshop-disk-sim.pid ]; do
+            v=$((10000000000 + 20000000 * ($(date +%s) - $1)))
+            printf "# TYPE pyshop_disk_usage_bytes gauge\npyshop_disk_usage_bytes %s\n" "$v" \
+                > configs/textfile/disk_sim.prom
+            sleep 5
+        done
+    ' pyshop-disk-sim-writer "$t0" &
+    echo "模拟器已启动，数据需积累 2 分钟"
 }
 
 do_predict() {
@@ -79,10 +102,22 @@ print('    [ok] 恒速场景下 predict_linear 是精确外推')"
 
 do_offset_at() {
     step "offset-at" "突发 100 单 → offset 环比 + @ modifier 双时刻拼接"
+    # 预热: 先打几单并等一个抓取周期, 让计数器序列完成"从无到有"的落库 ——
+    # 否则基线时刻 t0 处序列尚不存在, @ t0 一侧是空向量, 双时刻差值恒为 0
+    for round in 1 2; do
+        hey -n 5 -c 5 -m POST -d '{"amount": 3}' -H "Content-Type: application/json" \
+            http://localhost:8000/orders >/dev/null 2>&1 || true
+    done
+    local waited=0
+    while [ -z "$(qv 'sum(pyshop_orders_total)')" ] && [ "$waited" -lt 30 ]; do
+        sleep 3; waited=$((waited + 3))
+    done
+    [ -n "$(qv 'sum(pyshop_orders_total)')" ] \
+        || { echo "!! 计数器序列迟迟未入库" >&2; exit 1; }
     # 静默期先记 T0（此刻计数器值 C0），随后突发 100 单
     local t0 c0 t2
     t0=$(date +%s)
-    c0=$(qv 'sum(pyshop_orders_total)')
+    c0=$(qv 'sum(pyshop_orders_total)'); c0=${c0%%.*}; c0=${c0:-0}
     # 校验-重试闭环：OrbStack 偶发抖动会吃掉整段 hey 流量（实测），
     # 打完先查计数器增量，不足 80 就重打（最多 3 轮）
     local attempt round total
@@ -147,10 +182,8 @@ do_absent() {
 
 do_clean() {
     step "clean" "停模拟器 + compose down -v"
-    if [ -f "$SIM_PID_FILE" ]; then
-        kill "$(cat "$SIM_PID_FILE")" 2>/dev/null || true
-        rm -f "$SIM_PID_FILE" "$T0_FILE"
-    fi
+    pkill -f "pyshop-disk-sim-writer" 2>/dev/null || true
+    rm -f "$SIM_PID_FILE" "$T0_FILE"
     docker compose down -v --remove-orphans
     echo "清理完成（configs/textfile/disk_sim.prom 保留）"
 }

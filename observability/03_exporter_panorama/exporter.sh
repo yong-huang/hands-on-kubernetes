@@ -10,6 +10,9 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 PROM_URL="http://localhost:9091"   # ⚠️ 宿主 9090 被 Clash 占用（实验 02 踩坑）
 PROM_CONTAINER="prometheus"
@@ -89,6 +92,7 @@ for x in t:
         && echo "    [ok] 全 up" || { echo "    [FAIL]"; fail=1; }
 
     # 断言 2：blackbox 对 pyshop-api /healthz 探测成功
+    # instance 标签必须与 prometheus.yml 的探测目标一致 (8000, 非 9000)
     local probe
     probe=$(query_count 'probe_success{instance="http://pyshop-api:8000/healthz"} == 1')
     echo "[2] probe_success==1 序列数: $probe"

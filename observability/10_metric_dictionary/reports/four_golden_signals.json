@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-11-02 00:18:09",
+ "generated_at": "2026-11-11 00:34:37",
  "signals": {
   "延迟 latency": [
    {
@@ -22,24 +22,24 @@
    {
     "expr": "rate(pyshop_http_requests_total[5m])",
     "series": 7,
-    "sample": "0.024198995689463626"
+    "sample": "0.022790554277905543"
    },
    {
     "expr": "sum by (endpoint) (rate(pyshop_http_requests_total[5m]))",
     "series": 7,
-    "sample": "0.02419966226725325"
+    "sample": "0.022791887477918875"
    },
    {
     "expr": "sum(rate(pyshop_http_requests_total[5m]))",
     "series": 1,
-    "sample": "0.40807218947887947"
+    "sample": "0.38415139566313733"
    }
   ],
   "错误 errors": [
    {
     "expr": "sum(rate(pyshop_http_requests_total{status=~\"4..\"}[5m]))",
     "series": 1,
-    "sample": "0.016134441333748094"
+    "sample": "0.01519592485195925"
    },
    {
     "expr": "pyshop_orders_total{status=\"rejected\"}",
@@ -49,7 +49,7 @@
    {
     "expr": "sum by (status) (rate(pyshop_http_requests_total[5m]))",
     "series": 2,
-    "sample": "0.3919712991738917"
+    "sample": "0.36901035414507494"
    }
   ],
   "饱和度 saturation": [

@@ -10,12 +10,15 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"          # 任意 cwd 运行都正确
+# 失败时自动清场, 不让残留栈毒化下一个实验 (端口 9091/8000 全线共用)
+cleanup_stack() { docker compose down --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup_stack EXIT
 
 APP_DIR="app"
 VENV="$APP_DIR/.venv"
 PID_FILE="/tmp/pyshop-api.pid"
 LOG_FILE="/tmp/pyshop-api.log"
-BASE="http://localhost:8000"
+BASE="http://localhost:9000"
 
 step() { echo; echo "=====> [$1] $2"; }
 
@@ -59,15 +62,15 @@ do_test() {
 
 do_serve() {
     step "serve" "后台启动 uvicorn（日志: ${LOG_FILE}）"
-    if lsof -i :8000 -sTCP:LISTEN >/dev/null 2>&1; then
-        echo "端口 8000 已被占用——可能是上次实验残留，先执行 ./pyshop.sh clean" >&2
+    if lsof -i :9000 -sTCP:LISTEN >/dev/null 2>&1; then
+        echo "端口 9000 已被占用——可能是上次实验残留，先执行 ./pyshop.sh clean" >&2
         exit 1
     fi
     # ⚠️ & 直接跟在 nohup 命令后面（不要包进 `cd && ... &` 复合列表）：
     # 后台化复合列表时 $! 拿到的是列表子 shell 的 PID，kill 它杀不掉
     # uvicorn 本尊——本实验首跑就栽在这里。
     (cd "$APP_DIR"
-     nohup "$OLDPWD/$VENV/bin/uvicorn" main:app --host 127.0.0.1 --port 8000 \
+     nohup "$OLDPWD/$VENV/bin/uvicorn" main:app --host 127.0.0.1 --port 9000 \
          >> "${LOG_FILE}" 2>&1 &
      echo $! > "$PID_FILE")
     wait_health 30
@@ -144,10 +147,10 @@ do_clean() {
         rm -f "$PID_FILE"
     fi
     rm -f /tmp/pyshop-before.txt
-    lsof -ti :8000 -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null || true
+    lsof -ti :9000 -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null || true
     rm -f "$LOG_FILE"
     [ "${FORCE:-0}" = "1" ] && rm -rf "$VENV" && echo "venv 已删除"
-    echo "端口 8000 已释放"
+    echo "端口 9000 已释放"
 }
 
 main() {
