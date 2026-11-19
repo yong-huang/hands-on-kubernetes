@@ -1,0 +1,17 @@
+# 修复版参考: 表达"原本想表达的意思"——只放行 web→api, 但放行 DNS 应答与对 db 的访问
+# (DNS 应答属已建立流量的回程, 多数 CNI 不拦; 若你的 CNI 拦, 需显式放行 kube-dns)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-to-api-allow
+  namespace: victim
+spec:
+  podSelector:
+    matchLabels: {app: victim-api}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels: {app: victim-web}
+    ports:
+    - {protocol: TCP, port: 8080}

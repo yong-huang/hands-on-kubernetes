@@ -1,0 +1,41 @@
+# victim-db：带 PVC 的状态后端（StatefulSet 单副本）
+# volumeClaimTemplate 走 kind 默认 StorageClass(standard, local-path)，
+# PVC 名固定为 data-victim-db-0——baseline 的 A05 断言盯的就是它
+apiVersion: v1
+kind: Service
+metadata:
+  name: victim-db
+  namespace: victim
+  labels: {app: victim-db, tier: "1"}
+spec:
+  selector: {app: victim-db}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: victim-db
+  namespace: victim
+  labels: {app: victim-db, tier: "1"}
+spec:
+  serviceName: victim-db
+  replicas: 1
+  selector: {matchLabels: {app: victim-db}}
+  template:
+    metadata: {labels: {app: victim-db}}
+    spec:
+      containers:
+      - name: db
+        image: victim-db:lab
+        imagePullPolicy: IfNotPresent
+        ports: [{containerPort: 8080}]
+        readinessProbe:            # /healthz 一直正常：db 的故障表现为数据路径（PVC）而非探针
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 5
+        volumeMounts:
+        - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+  - metadata: {name: data}
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources: {requests: {storage: 1Gi}}

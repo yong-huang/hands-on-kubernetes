@@ -1,0 +1,14 @@
+# ② ingress 白名单标签写错: 只放行 app=victim-webb(不存在)——web 被拒之门外
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: broken-mislabel
+  namespace: victim
+spec:
+  podSelector:
+    matchLabels: {app: victim-api}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels: {app: victim-webb}   # 多一个字母: 没有任何 Pod 带这个标签

@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "victim 靶场：一条可被打断的链路，一张体检单",
+    "locale": "zh-CN",
+    "output": "troubleshoot/01_victim_target/images/victim_target.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "fetch",
+      "type": "messagebus",
+      "label": "victim-fetch",
+      "sublabel": "CronJob · 每分钟 POST /counter",
+      "pos": [
+        60,
+        70
+      ],
+      "size": [
+        230,
+        84
+      ],
+      "tag": "A04 新鲜度"
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "victim-web",
+      "sublabel": "入口层 · /api/* 反代并剥前缀",
+      "pos": [
+        380,
+        70
+      ],
+      "size": [
+        240,
+        84
+      ],
+      "tag": "A03/A06"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "victim-api",
+      "sublabel": "业务层 · /healthz 内含 db 检查",
+      "pos": [
+        700,
+        70
+      ],
+      "size": [
+        240,
+        84
+      ],
+      "tag": "A02/A07"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "victim-db",
+      "sublabel": "StatefulSet · KV 内存态",
+      "pos": [
+        1020,
+        70
+      ],
+      "size": [
+        220,
+        84
+      ],
+      "tag": "A01/A08"
+    },
+    {
+      "id": "pvc",
+      "type": "database",
+      "label": "PVC data-victim-db-0",
+      "sublabel": "1Gi · local-path · 落盘 kv.json",
+      "pos": [
+        1020,
+        260
+      ],
+      "size": [
+        220,
+        84
+      ],
+      "tag": "A05 Bound"
+    },
+    {
+      "id": "baseline",
+      "type": "security",
+      "label": "baseline.sh 体检单",
+      "sublabel": "10 断言 = 全线唯一治愈判据",
+      "pos": [
+        380,
+        260
+      ],
+      "size": [
+        240,
+        84
+      ],
+      "tag": "port-forward curl :18099"
+    }
+  ],
+  "connections": [
+    {
+      "from": "fetch",
+      "to": "web",
+      "label": "POST /api/counter"
+    },
+    {
+      "from": "web",
+      "to": "api",
+      "label": "转发"
+    },
+    {
+      "from": "api",
+      "to": "db",
+      "label": "读改写 counter"
+    },
+    {
+      "from": "db",
+      "to": "pvc",
+      "label": "落盘 kv.json",
+      "labelDy": 25
+    },
+    {
+      "from": "baseline",
+      "to": "web",
+      "label": "断言 A09/A10 全链路"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# victim-fetch：每分钟 POST 一次 /counter——cron 的成功记录就是"集群内全链路"的定时探针
+# baseline 的 A04 断言盯 lastSuccessfulTime 的新鲜度（3 分钟内），cron 断供立刻红
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: victim-fetch
+  namespace: victim
+  labels: {app: victim-fetch, tier: "3"}
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata: {labels: {app: victim-fetch}}
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: fetch
+            image: victim-fetch:lab
+            imagePullPolicy: IfNotPresent
+            env:
+            - {name: WEB_ADDR, value: victim-web}

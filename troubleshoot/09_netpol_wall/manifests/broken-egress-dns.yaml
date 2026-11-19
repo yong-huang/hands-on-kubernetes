@@ -1,0 +1,17 @@
+# ③ egress 白名单漏放 DNS: api 只准访问 db 的 8080——DNS 查询(53)被自己的策略拦截
+# 症状与项目 08 的 CoreDNS 故障一模一样(lookup no such host), 但探针 Pod 不受影响
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: broken-egress-dns
+  namespace: victim
+spec:
+  podSelector:
+    matchLabels: {app: victim-api}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector:
+        matchLabels: {app: victim-db}
+    ports:
+    - {protocol: TCP, port: 8080}

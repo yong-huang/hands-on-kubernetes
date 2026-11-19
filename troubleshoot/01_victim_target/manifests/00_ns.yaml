@@ -1,0 +1,6 @@
+# 靶场命名空间：全部软故障都发生在这里，clean 时整删整建
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: victim
+  labels: {tier: "0"}

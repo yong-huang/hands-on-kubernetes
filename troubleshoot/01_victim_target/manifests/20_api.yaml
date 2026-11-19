@@ -1,0 +1,44 @@
+# victim-api：业务层。readiness 与 liveness 都打 /healthz（内含 db 可达检查）：
+#   db 断 → readiness 失败 → endpoint 摘除（Service 类故障的观察点）
+#   api 自身不监听（依赖死锁）→ liveness 失败 → 重启（CrashLoop 类故障的观察点）
+# DB_ADDR 是项目 2/8 的注入点（指错服务名 = 依赖死锁 / DNS 类故障）
+apiVersion: v1
+kind: Service
+metadata:
+  name: victim-api
+  namespace: victim
+  labels: {app: victim-api, tier: "2"}
+spec:
+  selector: {app: victim-api}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victim-api
+  namespace: victim
+  labels: {app: victim-api, tier: "2"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: victim-api}}
+  template:
+    metadata: {labels: {app: victim-api}}
+    spec:
+      containers:
+      - name: api
+        image: victim-api:lab
+        imagePullPolicy: IfNotPresent
+        env:
+        - {name: DB_ADDR, value: victim-db}   # 无端口 = 80 默认，与 Service 对齐
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 5
+          failureThreshold: 2
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 10
+          failureThreshold: 3
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 128Mi}

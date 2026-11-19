@@ -1,0 +1,36 @@
+# victim-web：入口层，/api/* 反代到 victim-api
+apiVersion: v1
+kind: Service
+metadata:
+  name: victim-web
+  namespace: victim
+  labels: {app: victim-web, tier: "2"}
+spec:
+  selector: {app: victim-web}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victim-web
+  namespace: victim
+  labels: {app: victim-web, tier: "2"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: victim-web}}
+  template:
+    metadata: {labels: {app: victim-web}}
+    spec:
+      containers:
+      - name: web
+        image: victim-web:lab
+        imagePullPolicy: IfNotPresent
+        env:
+        - {name: API_ADDR, value: victim-api}
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          httpGet: {path: /, port: 8080}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 128Mi}

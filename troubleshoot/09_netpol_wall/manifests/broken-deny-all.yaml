@@ -1,0 +1,11 @@
+# ① deny-all 脚手架残留: 空 ingress = 拒绝一切入向(全断)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: broken-deny-all
+  namespace: victim
+spec:
+  podSelector:
+    matchLabels: {app: victim-api}
+  policyTypes: [Ingress]
+  ingress: []            # 空数组 = 显式拒绝所有入向

@@ -1,6 +1,6 @@
 # 🎛️ hands-on-kubernetes：Kubernetes 动手学习系列
 
-> 5 条学习线、98 个可跑项目：labs 34 个实验、operators 10 个 Operator 项目、mart 10 个微服务项目、observability 30 个可观测性实验、device-plugin 14 个设备接入项目，全部在本机（kind 集群 + docker-compose）真机跑通，读完任意一篇都能照着脚本跑通并理解背后的机制。每篇统一结构：六段式教程 README + 演示入口（labs / mart / observability 为一键脚本 apply → observe → clean，operators 为 make install / run + 样例 CR）+ 架构图（双主题 SVG 58 张，多数另附可交互 HTML）。
+> 6 条学习线、116 个可跑项目：labs 34 个实验、operators 10 个 Operator 项目、mart 10 个微服务项目、observability 30 个可观测性实验、device-plugin 14 个设备接入项目、troubleshooting 18 个故障排靶项目，全部在本机（kind 集群 + docker-compose）真机跑通，读完任意一篇都能照着脚本跑通并理解背后的机制。每篇统一结构：六段式教程 README + 演示入口（labs / mart / observability 为一键脚本 apply → observe → clean，operators 为 make install / run + 样例 CR）+ 架构图（双主题 SVG 58 张，多数另附可交互 HTML）。
 
 ## 🗺️ 实验线总表
 
@@ -11,6 +11,7 @@
 | 微服务线 | [mart/README.md](mart/README.md) | Go + Python | mini-mart 迷你电商：10 个项目共同生长一个系统 | ✅ 10/10 |
 | 可观测线 | [observability/README.md](observability/README.md) | Prometheus + Loki + Tempo + docker-compose/kind | 可观测三支柱：采集、PromQL、告警、面板、K8s 全栈、SLO 治理（30 实验） | 🚧 2/30 |
 | 设备接入线 | [device-plugin/README.md](device-plugin/README.md) | Go / gRPC / kind 假卡 | Device Plugin 协议白盒到 DRA：14 个项目，零真卡全跑通 | 🚧 1/14 |
+| 排障线 | [troubleshoot/README.md](troubleshoot/README.md) | fault.sh 注入 + baseline 断言 | 故障注入与排障：18 个真实故障，victim 靶场 + 治愈判据 | ✅ 18/18 |
 
 选线一句话：labs 学会零件 → operators 学会造工具 → mart 学会组装机器 → observability 装上仪表。零基础从 labs 按序做；已会基础概念的可直接进 operators 01（需 Go）、mart 或 observability 01。
 
@@ -59,6 +60,7 @@ cd mart && ./scripts/01_product_k8s.sh all
 | [kubernetes_operator.md](docs/kubernetes_operator.md) | operators/ 的 10 个 Operator 开发项目 | 🚧 7/10（项目 5 代码完成待修，7、10 未勾选） |
 | [microservices.md](docs/microservices.md) | mini-mart 微服务开发（Go/Python 双栈） | ✅ 10/10 |
 | [device_plugin.md](docs/device_plugin.md) | Device Plugin / DRA 设备接入 14 项目（kind 假卡全跑通） | 🚧 1/14 |
+| [troubleshooting.md](docs/troubleshooting.md) | 故障注入与排障 18 项目（真实故障 + 修复验收，victim 靶场） | 🚧 0/18 |
 | [TESTING.md](docs/TESTING.md) | 全仓测试报告与回归指南 | ✅ |
 
 内容以 [MIT](LICENSE) 许可发布：实验代码与文档可自由使用、修改和分发，保留版权声明即可，可用于转载与培训。
