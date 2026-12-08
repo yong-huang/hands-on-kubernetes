@@ -14,16 +14,50 @@ MIRROR="docker.m.daocloud.io"
 
 # 系列所有项目用到的镜像 (library/ 前缀可省)
 DEFAULT_IMAGES=(
+    # ---- labs 01-12 基础实验 ----
     nginx:alpine
     nginx:1.25
     nginx:1.25-alpine
     nginx:1.26
     nginx:1.27
+    nginx:1.14.2
+    nginx:1.16.0
     busybox:1.36
     busybox:1.37
     perl:5.34
     mysql:8.0
     curlimages/curl:8.8.0
+    # ---- labs 13/17/21-25 service mesh / csi / 安全 / 存储 ----
+    # istio 版本应与已装 istioctl 一致 (labs/13 动态探测; 此处为当前版本)
+    istio/pilot:1.30.3
+    istio/proxyv2:1.30.3
+    registry.k8s.io/csi-secrets-store/driver:v1.6.1
+    registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.16.0
+    registry.k8s.io/sig-storage/livenessprobe:v2.18.0
+    registry.k8s.io/sig-storage/snapshot-controller:v8.2.0
+    reg.kyverno.io/kyverno/kyverno:v1.19.1
+    reg.kyverno.io/kyverno/kyvernopre:v1.19.1
+    reg.kyverno.io/kyverno/kyverno-cli:v1.19.1
+    reg.kyverno.io/kyverno/background-controller:v1.19.1
+    reg.kyverno.io/kyverno/cleanup-controller:v1.19.1
+    reg.kyverno.io/kyverno/reports-controller:v1.19.1
+    ghcr.io/kyverno/readiness-checker:v1.19.1
+    mirror.gcr.io/aquasec/trivy-operator:0.34.0
+    postgres:16
+    # ---- labs 24-25 日志 / 追踪 / 28 gitops ----
+    docker.elastic.co/elasticsearch/elasticsearch:8.11.3
+    docker.elastic.co/kibana/kibana:8.11.3
+    fluent/fluent-bit:2.2
+    jaegertracing/all-in-one:1.54
+    quay.io/argoproj/argocd:v2.13.2
+    ghcr.io/dexidp/dex:v2.41.1
+    # ---- labs 25/34 otel / cert-manager 链 ----
+    ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.158.0
+    ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-python:0.64b0
+    quay.io/jetstack/cert-manager-cainjector:v1.18.2
+    quay.io/jetstack/cert-manager-controller:v1.18.2
+    quay.io/jetstack/cert-manager-webhook:v1.18.2
+    gcr.io/distroless/static:nonroot
 )
 
 IMAGES=("$@")
@@ -48,6 +82,7 @@ fi
 #             curlimages/curl:8.8.0 -> docker.m.daocloud.io/curlimages/curl:8.8.0
 #             registry.k8s.io/x/y -> k8s.m.daocloud.io/x/y (daocloud 专用 K8s 源)
 #             ghcr.io/x/y -> ghcr.m.daocloud.io/x/y; quay.io/x/y -> quay.m.daocloud.io/x/y
+#             gcr.io/x/y -> gcr.m.daocloud.io/x/y
 mirror_ref() {
     local img="$1"
     if [[ "$img" == registry.k8s.io/* ]]; then
@@ -56,6 +91,8 @@ mirror_ref() {
         echo "ghcr.m.daocloud.io/${img#ghcr.io/}"
     elif [[ "$img" == quay.io/* ]]; then
         echo "quay.m.daocloud.io/${img#quay.io/}"
+    elif [[ "$img" == gcr.io/* ]]; then
+        echo "gcr.m.daocloud.io/${img#gcr.io/}"
     elif [[ "$img" == */* ]]; then
         echo "${MIRROR}/${img}"
     else
@@ -86,14 +123,16 @@ FAILED=()
 
 echo "==== 1. 宿主机拉取镜像 (镜像源 ${MIRROR}) ===="
 for img in "${IMAGES[@]}"; do
-    if "${DOCKER[@]}" image inspect "${img}" >/dev/null 2>&1; then
-        echo "[skip] ${img} 已存在"
+    if "${DOCKER[@]}" image inspect "${img%%@*}" >/dev/null 2>&1; then
+        echo "[skip] ${img%%@*} 已存在"
         continue
     fi
-    ref="$(mirror_ref "${img}")"
+    ref="$(mirror_ref "${img%%@*}")"
     echo "[pull] ${ref}"
     if "${DOCKER[@]}" pull -q "${ref}"; then
-        "${DOCKER[@]}" tag "${ref}" "${img}"
+        # digest 固定引用 (name:tag@sha256:…) 不能做 docker tag 的目标 —— 剥掉
+        # @digest 后按 tag 中转 (内容一致, 节点侧按 digest 校验自然通过)
+        "${DOCKER[@]}" tag "${ref%%@*}" "${img%%@*}"
     else
         echo "[warn] ${img} 拉取失败" >&2
         FAILED+=("${img}")
@@ -110,14 +149,25 @@ NODES=$(kubectl --context "kind-${CLUSTER_NAME}" get nodes \
 echo "节点: ${NODES}"
 
 echo "==== 3. 导入镜像到所有节点 ===="
+# ⚠️ 大 tar (>100MB) 走 `docker save | docker exec -i ctr import -` 的 stdin 管道
+# 在 OrbStack 上会中途断流 (vault 250MB / trivy-operator 205MB 实测) ——
+# 改为 save 落盘 -> docker cp 进节点 -> ctr 从文件导入, 稳定
+TAR="/tmp/load-images-transfer.tar"
 for img in "${IMAGES[@]}"; do
-    "${DOCKER[@]}" image inspect "${img}" >/dev/null 2>&1 || continue
-    echo "[load] ${img}"
+    local_img="${img%%@*}"   # digest 固定引用剥掉 @ 后缀 (save/tag 都不接受 digest)
+    "${DOCKER[@]}" image inspect "${local_img}" >/dev/null 2>&1 || continue
+    echo "[load] ${local_img}"
+    "${DOCKER[@]}" save "${local_img}" -o "${TAR}" \
+        || { echo "  [save FAIL] ${local_img}" >&2; FAILED+=("${img}@save"); continue; }
     for n in ${NODES}; do
-        "${DOCKER[@]}" save "${img}" | "${DOCKER[@]}" exec --privileged -i "${n}" \
-            ctr --namespace=k8s.io images import - >/dev/null 2>&1 \
-            && echo "  -> ${n} OK" || { echo "  -> ${n} FAILED" >&2; FAILED+=("${img}@${n}"); }
+        # ⚠️ docker cp 向 kind 节点传输在 OrbStack 上会静默失败 (报 OK 文件未落盘)
+        # —— 必须用 stdin 写入
+        "${DOCKER[@]}" exec -i "${n}" sh -c "cat > ${TAR}" < "${TAR}" \
+            && "${DOCKER[@]}" exec "${n}" ctr --namespace=k8s.io images import "${TAR}" >/dev/null 2>&1 \
+            && "${DOCKER[@]}" exec "${n}" rm -f "${TAR}" \
+            && echo "  -> ${n} OK" || { echo "  -> ${n} FAILED" >&2; FAILED+=("${img%%@*}@${n}"); }
     done
+    rm -f "${TAR}"
 done
 
 echo "==== 4. 逐节点校验 ===="
@@ -125,7 +175,7 @@ MISSING=()
 for n in ${NODES}; do
     refs=$("${DOCKER[@]}" exec "${n}" ctr --namespace=k8s.io images list -q 2>/dev/null)
     for img in "${IMAGES[@]}"; do
-        grep -qx "$(cri_ref "${img}")" <<<"$refs" || MISSING+=("${img}@${n}")
+        grep -qx "$(cri_ref "${img%%@*}")" <<<"$refs" || MISSING+=("${img%%@*}@${n}")
     done
 done
 if [ ${#MISSING[@]} -gt 0 ]; then

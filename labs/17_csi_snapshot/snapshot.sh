@@ -68,13 +68,21 @@ do_crd() {
     done
 
     step "crd" "部署 snapshot-controller (v8.x 清单固定装在 kube-system)"
-    # 若 PullImage 失败: ../../scripts/load_images.sh registry.k8s.io/sig-storage/snapshot-controller:v8.0.1
     # v8.x 清单拆成 rbac + setup 两个文件 (旧单文件路径已 404),
     # 且 Deployment/RBAC 的 metadata 里写死了 namespace: kube-system
     CTRL_NS="kube-system"
     for f in rbac-snapshot-controller.yaml setup-snapshot-controller.yaml; do
         apply_remote "deploy/kubernetes/snapshot-controller/${f}"
     done
+    # ★ 镜像预载: registry.k8s.io 节点内直拉必失败 (国内网络实测), 从缓存清单
+    #   提取 image 引用, 经 load_images.sh 灌入所有节点
+    local img
+    img=$(grep -oE 'image: "?[^"@[:space:]]+"?' manifests/cache/setup-snapshot-controller.yaml \
+        | sed -E 's/^image: "?//; s/"?$//' | head -1)
+    if [ -n "${img}" ]; then
+        ../../scripts/load_images.sh "${img}" \
+            || echo "⚠️ 预载失败, rollout 可能超时 (节点现场拉取)"
+    fi
     kubectl -n "${CTRL_NS}" rollout status deploy/snapshot-controller --timeout=120s
 
     step "crd" "确认 CRD 就绪"

@@ -44,19 +44,29 @@ do_install() {
                      echo "        YAML 清单与 README.md 仍可作为学习材料" >&2; return 1; }
         fi
     fi
-    # 实际部署的 Istio 版本由已安装的 istioctl 决定 (镜像 tag 必须与之一致),
-    # 动态探测避免写死的版本与 brew 等渠道安装的 istioctl 不一致
-    ISTIO_VERSION="$(istioctl version --client --short 2>/dev/null || echo "${ISTIO_VERSION}")"
+    # 实际部署的 Istio 版本探测 (镜像 tag 必须与之一致):
+    # ① 重跑场景以集群内 istiod 镜像为 ground truth;
+    # ② 首次安装用 istioctl 客户端版本解析。
+    # ⚠️ 不能用 `--short` 旗标: istioctl 1.30 已移除, 会让探测失败而回退到
+    #    写死的旧版本 (2026-11 实测: 装出 1.23.0 镜像引用)
+    if kubectl -n istio-system get deploy istiod >/dev/null 2>&1; then
+        ISTIO_VERSION="$(kubectl -n istio-system get deploy istiod \
+            -o jsonpath='{.spec.template.spec.containers[0].image}')"
+        ISTIO_VERSION="${ISTIO_VERSION##*:}"
+        echo "    检测到已安装的 Istio ${ISTIO_VERSION} (重跑场景, 镜像已在节点上)"
+    else
+        ISTIO_VERSION="$(istioctl version --client 2>/dev/null \
+            | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+        ISTIO_VERSION="${ISTIO_VERSION:-${ISTIO_VERSION}}"
+    fi
     istioctl version
 
     step "install" "kind 集群镜像预载 (demo profile 只需 2 个核心镜像, 节点无法直连 docker.io)"
-    echo "Istio 需要的核心镜像 (istiod 用 pilot, sidecar/gateway 用 proxyv2):"
-    echo "  docker pull ${MIRROR}/istio/pilot:${ISTIO_VERSION}"
-    echo "  docker pull ${MIRROR}/istio/proxyv2:${ISTIO_VERSION}"
-    echo "  docker tag  ${MIRROR}/istio/pilot:${ISTIO_VERSION}   docker.io/istio/pilot:${ISTIO_VERSION}"
-    echo "  docker tag  ${MIRROR}/istio/proxyv2:${ISTIO_VERSION} docker.io/istio/proxyv2:${ISTIO_VERSION}"
-    echo "然后导入所有 kind 节点: ../../scripts/load_images.sh istio/pilot:${ISTIO_VERSION} istio/proxyv2:${ISTIO_VERSION}"
-    echo "(demo profile 之外, istioctl 还可能拉取 ext-authz 等附加镜像, 按报错补齐即可)"
+    # 预载 pilot + proxyv2 到所有节点: 不预载的话 istioctl install 的 5 分钟
+    # 等待窗口内镜像大概率拉不完 (daocloud 的 istio 路径偏慢, 实测超时后
+    # 后台仍在慢速拉取并最终自愈——但那要十几分钟, 不如提前灌好)
+    ../../scripts/load_images.sh "istio/pilot:${ISTIO_VERSION}" "istio/proxyv2:${ISTIO_VERSION}" \
+        || echo "⚠️ 镜像预载失败, istioctl 安装将现场拉取 (可能超过 5 分钟超时)"
 
     step "install" "安装 Istio 控制面 (demo profile: 单副本 istiod, 资源占用最小)"
     istioctl install --set profile=demo --skip-confirmation

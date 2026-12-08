@@ -25,18 +25,23 @@ do_controller() {
     if kubectl get namespace "${CONTROLLER_NS}" &>/dev/null; then
         echo "ingress-nginx 已存在, 跳过安装"
     else
-        if [ -f "${CONTROLLER_LOCAL}" ]; then
-            kubectl apply -f "${CONTROLLER_LOCAL}"
-        else
+        # ★ 镜像预载: registry.k8s.io 节点内直拉必失败 (国内网络实测),
+        #   从清单提取全部 image: 引用, 经 load_images.sh 灌入所有节点
+        local manifest_src="${CONTROLLER_LOCAL}"
+        [ -f "${manifest_src}" ] || manifest_src="$(mktemp)"
+        if [ ! -f "${CONTROLLER_LOCAL}" ]; then
             # github 直连可能超时; 失败时手动下载:
             #   curl -Lo ingress-nginx-kind.yaml ${CONTROLLER_URL}
-            kubectl apply -f "${CONTROLLER_URL}"
+            curl -fsSL --max-time 60 "https://gh-proxy.com/${CONTROLLER_URL}" \
+                -o "${manifest_src}" || curl -fsSL --max-time 60 "${CONTROLLER_URL}" -o "${manifest_src}" \
+                || { echo "!! 清单下载失败 (gh-proxy 与直连均不可用)" >&2; exit 1; }
         fi
-        # ★ 镜像在国内需要预载 (节点拉不到 registry.k8s.io):
-        #   cd ../../scripts && ./load_images.sh \
-        #     registry.k8s.io/ingress-nginx/controller:v1.x.x \
-        #     registry.k8s.io/ingress-nginx/kube-webhook-certgen:v1.x.x
-        # (具体 tag 以清单里的 image: 字段为准)
+        local imgs
+        imgs=$(grep -oE 'image: "?[^"@[:space:]]+(@sha256:[a-f0-9]+)?"?' "${manifest_src}" \
+            | sed -E 's/^image: "?//; s/"?$//' | sort -u)
+        [ -n "${imgs}" ] && ../../scripts/load_images.sh ${imgs} \
+            || echo "⚠️ 镜像预载失败, 节点将现场拉取 (可能较慢/失败)"
+        kubectl apply -f "${manifest_src}"
     fi
     kubectl wait --namespace "${CONTROLLER_NS}" \
         --for=condition=ready pod \

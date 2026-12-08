@@ -16,8 +16,49 @@ NS="imgsec-demo"
 POLICY="block-critical-vuln-images"
 step() { echo; echo "=====> [$1] $2"; }
 
+# 预载本实验全部镜像到宿主 (缺失的才拉):
+#   reg.kyverno.io/*  —— kyverno 自家仓库, 宿主直拉实测可达 (daocloud 会 denied)
+#   ghcr.io/kyverno/* —— 走 ghcr.m.daocloud.io
+#   mirror.gcr.io/aquasec/* —— 官方源常 EOF, 走 daocloud 的 aquasec 仓 + 改名补位
+# 然后统一经 load_images.sh 灌入所有节点 (节点直连上述源均不可达)
+preload_images() {
+    local imgs=(
+        reg.kyverno.io/kyverno/kyverno:v1.19.1
+        reg.kyverno.io/kyverno/kyvernopre:v1.19.1
+        reg.kyverno.io/kyverno/kyverno-cli:v1.19.1
+        reg.kyverno.io/kyverno/background-controller:v1.19.1
+        reg.kyverno.io/kyverno/cleanup-controller:v1.19.1
+        reg.kyverno.io/kyverno/reports-controller:v1.19.1
+        ghcr.io/kyverno/readiness-checker:v1.19.1
+        mirror.gcr.io/aquasec/trivy-operator:0.34.0
+        nginx:1.14.2
+    )
+    local missing=() img src
+    for img in "${imgs[@]}"; do
+        docker image inspect "${img%%@*}" >/dev/null 2>&1 || missing+=("${img}")
+    done
+    [ ${#missing[@]} = 0 ] && { echo "[preload] 全部镜像宿主已就绪"; return 0; }
+    for img in "${missing[@]}"; do
+        case "$img" in
+            reg.kyverno.io/*)        src="$img" ;;
+            ghcr.io/*)               src="ghcr.m.daocloud.io/${img#ghcr.io/}" ;;
+            mirror.gcr.io/aquasec/*) src="docker.m.daocloud.io/aquasec/${img#mirror.gcr.io/aquasec/}" ;;
+            *)                       src="docker.m.daocloud.io/${img}" ;;
+        esac
+        echo "[preload pull] $src"
+        if docker pull -q "$src" >/dev/null 2>&1; then
+            docker tag "$src" "$img" 2>/dev/null || true
+        else
+            echo "⚠️ $img 拉取失败 (源: $src) —— 对应组件可能起不来" >&2
+        fi
+    done
+    ../../scripts/load_images.sh "${imgs[@]}" \
+        || echo "⚠️ 部分镜像未灌入节点, 对应 Pod 将 back off (镜像就绪后自动恢复)"
+}
+
 # ----------------------------- 1. 安装组件 -----------------------------
 do_install() {
+    preload_images
     step "install" "安装 trivy-operator (漏洞扫描器)"
     helm repo add aqua https://aquasecurity.github.io/helm-charts >/dev/null 2>&1 || true
     # DB 源选型 (国内网络实测): 默认 mirror.gcr.io 常 EOF; ghcr.io 直连节点也不可达,

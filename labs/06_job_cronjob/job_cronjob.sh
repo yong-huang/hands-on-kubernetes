@@ -22,6 +22,13 @@ step() { echo; echo "=====> [$1] $2"; }
 # ----------------------------- 1. 一次性 Job -----------------------------
 do_apply() {
     step "apply" "创建一次性 Job (perl 计算 pi, completions=1)"
+    # 预载演示镜像到全部节点(离线兜底): perl:5.34 节点本地通常没有,
+    # 现场拉取受国内网络影响必卡 ImagePullBackOff; 失败不阻塞只警告
+    ../../scripts/load_images.sh perl:5.34 busybox:1.36 busybox:1.37 mysql:8.0 \
+        || echo "⚠️ 镜像预载失败, 继续执行 (节点将现场拉取, 可能较慢)"
+    # 清掉上次运行残留的 Job: Failed 的 Job (backoffLimit 耗尽) 不会自行重试,
+    # 同名 apply 也不会重建 Pod —— 必须删掉重来才能保证实验可重复
+    kubectl delete job "${ONE_SHOT}" "${PARALLEL}" --ignore-not-found -n "${NAMESPACE}"
     kubectl apply -f manifests/job_cronjob.yaml            # 声明式应用全部资源
 
     step "apply" "等待 Job 跑完 (kubectl wait 阻塞到 Complete)"
@@ -54,6 +61,8 @@ do_cronjob() {
     kubectl get cronjobs "${CRON}" -n "${NAMESPACE}"
 
     step "cronjob" "手动触发一次 (不等下一个整点, 从 CronJob 模板创建 Job)"
+    # 幂等: 上次运行可能残留同名手动 Job (already exists 会炸掉本步)
+    kubectl delete job "db-backup-manual" --ignore-not-found -n "${NAMESPACE}"
     kubectl create job "db-backup-manual" --from="cronjob/${CRON}" \
         -n "${NAMESPACE}"
 
