@@ -21,7 +21,9 @@ import (
 	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -47,6 +49,10 @@ type MicroServiceReconciler struct {
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=configmaps;services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
+// +kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
 
 func (r *MicroServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := logf.FromContext(ctx).WithValues("microservice", req.NamespacedName)
@@ -86,11 +92,12 @@ func (r *MicroServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		}
 	}
 
-	// 2. Deployment
+	// 2. Deployment(HPA 启用时不固定 replicas —— 副本数唯一写者是 HPA)
 	dep := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: ms.Name, Namespace: ms.Namespace, Labels: labels},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: ms.Spec.Replicas,
+			// HPA 启用时不写 replicas: API 默认为 1, 副本数交由 HPA 边界管控
+			// (写死 replicas 会与 HPA 形成两个控制面互写 —— 经典冲突坑)
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
@@ -104,6 +111,9 @@ func (r *MicroServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 				},
 			},
 		},
+	}
+	if !ms.Spec.HPAEnabled {
+		dep.Spec.Replicas = ms.Spec.Replicas // 非 HPA 才固定副本; HPA 时保持 nil(API 默认 1)
 	}
 	if err := controllerutil.SetControllerReference(&ms, dep, r.Scheme); err != nil {
 		return ctrl.Result{}, err
@@ -156,6 +166,55 @@ func (r *MicroServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		}
 		if err := r.Create(ctx, ing); err == nil {
 			created++
+		}
+	}
+
+	// 5. HPA(毕业三件套之一): hpaEnabled → HPA 接管副本数, Deployment 释放
+	// 固定 replicas(经典冲突坑: 两个控制面同时写 replicas 会互相覆盖)
+	hpa := &autoscalingv2.HorizontalPodAutoscaler{
+		ObjectMeta: metav1.ObjectMeta{Name: ms.Name, Namespace: ms.Namespace, Labels: labels},
+		Spec: autoscalingv2.HorizontalPodAutoscalerSpec{
+			ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{
+				Kind: "Deployment", Name: ms.Name, APIVersion: "apps/v1",
+			},
+			MinReplicas: &ms.Spec.MinReplicas,
+			MaxReplicas: ms.Spec.MaxReplicas,
+			Metrics: []autoscalingv2.MetricSpec{{
+				Type: autoscalingv2.PodsMetricSourceType,
+				Pods: &autoscalingv2.PodsMetricSource{
+					Metric: autoscalingv2.MetricIdentifier{Name: "http_requests_per_second"},
+					Target: autoscalingv2.MetricTarget{
+						Type: autoscalingv2.AverageValueMetricType,
+						AverageValue: resource.NewQuantity(100, resource.DecimalSI),
+					},
+				},
+			}},
+		},
+	}
+	if ms.Spec.HPAEnabled {
+		if err := controllerutil.SetControllerReference(&ms, hpa, r.Scheme); err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.Create(ctx, hpa); err == nil {
+			created++
+		} else if !apierrors.IsAlreadyExists(err) {
+			return ctrl.Result{}, err
+		}
+		// Deployment 释放固定 replicas → nil(HPA 是副本数的唯一写者)
+		var liveDep appsv1.Deployment
+		if err := r.Get(ctx, client.ObjectKeyFromObject(dep), &liveDep); err != nil {
+			return ctrl.Result{}, err
+		}
+		if liveDep.Spec.Replicas != nil {
+			liveDep.Spec.Replicas = nil
+			if err := r.Update(ctx, &liveDep); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+	} else {
+		// 关闭 HPA → 清掉遗留 HPA, 副本数交回 spec
+		if err := r.Delete(ctx, hpa); err != nil && !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, err
 		}
 	}
 

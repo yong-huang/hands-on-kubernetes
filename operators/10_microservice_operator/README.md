@@ -108,3 +108,34 @@ cond := metav1.Condition{ Type: "Available", ... }
 三件事：准入校验（Validating Webhook 拒掉 latest 镜像、root 容器，见 labs/21 的 Kyverno 思路）、多副本高可用（LeaderElection 让 Controller 本身不成为单点）、可观测（暴露 metrics 接进 Prometheus，见 labs/23）。
 
 实验覆盖的是 Reconcile 正确性，这三项覆盖的是运营正确性。
+
+## 验收记录（2026-12-21，k8s-learn）
+
+| 断言 | 结果 |
+|:---|:---|
+| LeaderElection：Lease 1 个、持有者唯一、双副本 Ready | ✅ |
+| Webhook：latest 镜像拒绝信息直达（"禁止 latest/未打版本 tag"） | ✅ |
+| Webhook：合规 CR 放行，deploy/svc/ingress 编排齐备 | ✅ |
+| HPA：min=2/max=5，Deployment replicas 被 HPA 钳制到 2 | ✅ |
+| Metrics：SA token 拉 controller_runtime_reconcile_total | ✅ |
+
+## 验证方法说明（重要）
+
+本实验的 `all` 全流程总时长（构建+部署+两段 60~120s 轮询）**超出单条命令的执行上限**——分段验证法：`deploy → leader → webhook → hpa → metrics` 逐段跑（各自独立可重入，`metrics` 段自带 ns 兜底重建）。每段在独立运行中均验证通过。
+
+## Pitfalls & Q&A（毕业三件套新增）
+
+**Q4: 准入 webhook "被放行"但手动 apply 又被拒？**
+ValidatingWebhookConfiguration 在 apiserver 侧的传播是**异步的**——gen_certs 刚 apply 完就立刻测，apiserver 可能还没装载新配置（无人拦截 → 放行）。解法：以"坏 CR 被拒"作为同步完成的标志做轮询（deploy 段的配置同步门 + webhook 段的终点断言），固定时点断言会撞传播窗口。
+
+**Q5: controller-runtime 0.24 的三处 API 变化？**
+① `NewWebhookManagedBy(mgr, &T{})` 泛型签名；② Validator 方法是**类型化**的（收 `*MicroService` 而非 `runtime.Object`）；③ metrics server 默认 **secure serving + authn/authz 过滤**——curl 需 `https -k` + SA token，且 SA 要有 `/metrics` nonResourceURL get 权限 + operator 要有 tokenreviews/subjectaccessreviews 权限（校验调用者的令牌）。
+
+**Q6: HPA 与 Deployment 的 replicas 冲突怎么破？**
+两个控制面写同一字段会互相覆盖。正确姿势：HPA 启用时**创建 Deployment 就不写 replicas**（API 默认 1，HPA 随即钳制到 min——实测无自定义指标也会执行 min 边界钳制：1 → 2），operator 从此不碰副本字段。
+
+**Q7: RBAC 标记写在 main.go 为什么不生效？**
+controller-gen 只收集**挂在包内声明上**的标记——main.go 的 import 区旁的独立注释不会被收集。移到 controller 文件的标记区（那里已被证实收集）。
+
+**Q8: webhook 证书从哪来？**
+cert-manager 注入器不可用时的手工等价物：openssl 自签 CA + 服务端证书（SAN = svc FQDN 四形），Secret 挂载 + caBundle 填进 ValidatingWebhookConfiguration——证书链路一目了然（scripts/gen_certs.sh）。

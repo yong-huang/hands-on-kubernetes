@@ -32,7 +32,7 @@ kubectl delete app app-sample   # 验证级联清理
 | 07 | [Kafka Topic](07_kafka_topic_operator/README.md) | 集群外资源管理模式：CR 声明分区数与副本因子，Controller 收敛外部系统 | 🚧 教学模式（外部 API 模拟） |
 | 08 | [GPU 训练任务](08_gpu_job_operator/README.md) | 联动 labs/31 假卡：gpuCount 翻译成扩展资源调度，TTL 到期自动清理 | ✅ |
 | 09 | [PyTorch 分布式](09_pytorch_operator/README.md) | 1 Master + N Worker 组网：Headless DNS 成员发现 + 环境变量身份分配 | ✅ |
-| 10 | [端到端微服务（毕业）](10_microservice_operator/README.md) | MicroService CR 四字段编排四件套，内部开发者平台最小雏形 | 🚧 Webhook / LeaderElection / Metrics 未实现 |
+| 10 | [端到端微服务（毕业）](10_microservice_operator/README.md) | 四件套编排 + 毕业三件套(Webhook 拒 latest/LeaderElection 双副本/Metrics token 拉取) + HPA 副本交接 | ✅ |
 
 ## 🧭 学习路线
 

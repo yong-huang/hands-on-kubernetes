@@ -1,0 +1,23 @@
+# 毕业三件套 ①: 准入校验(路径/规则与 kubebuilder marker 一致)
+# caBundle 由 scripts/gen_certs.sh 填充 —— 手工证书链, 证书来源一目了然
+# (cert-manager 注入器不可用时这是标准等价物)
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: vmicroservice.platform.example.com
+webhooks:
+  - name: vmicroservice.platform.example.com
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    clientConfig:
+      service:
+        name: microservice-webhook-service
+        namespace: platform-system
+        path: /validate-platform-example-com-v1-microservice
+      caBundle: "CABUNDLE_PLACEHOLDER"
+    rules:
+      - apiGroups: ["platform.example.com"]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [microservices]

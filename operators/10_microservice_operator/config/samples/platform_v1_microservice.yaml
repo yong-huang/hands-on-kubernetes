@@ -1,14 +1,12 @@
 apiVersion: platform.example.com/v1
 kind: MicroService
-metadata:
-  name: user-service
+metadata: { name: user-service, namespace: platform-system }
 spec:
-  image: "nginx:alpine"
+  image: "nginx:1.27"
   replicas: 2
+  env: { TZ: Asia/Shanghai }
   port: 80
-  env:
-    LOG_LEVEL: "info"
-    DB_HOST: "postgres.internal"
-  configData:
-    nginx.conf: "server { listen 80; }"
-  ingressHost: "user-service.example.com"
+  ingressHost: user.example.com
+  hpaEnabled: true
+  minReplicas: 2
+  maxReplicas: 5

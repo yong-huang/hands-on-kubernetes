@@ -37,6 +37,7 @@ import (
 
 	platformv1 "example.com/microservice-operator/api/v1"
 	"example.com/microservice-operator/internal/controller"
+	webhookv1 "example.com/microservice-operator/internal/webhook"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -183,6 +184,11 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "microservice")
+		os.Exit(1)
+	}
+	// 毕业三件套 ②: 准入校验 webhook(latest 镜像/replicas<1 直接被 apiserver 拒绝)
+	if err := webhookv1.SetupMicroServiceWebhookWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to set up webhook", "webhook", "microservice")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

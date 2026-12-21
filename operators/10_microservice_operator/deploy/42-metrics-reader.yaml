@@ -1,0 +1,22 @@
+# controller-runtime 0.24 的 metrics server 带 authn/authz 过滤:
+# 拉 /metrics 需要 SA token + 该 SA 对 nonResourceURL /metrics 的 get 权限
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: microservice-metrics-reader
+rules:
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: microservice-metrics-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: microservice-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: microservice-operator
+    namespace: platform-system

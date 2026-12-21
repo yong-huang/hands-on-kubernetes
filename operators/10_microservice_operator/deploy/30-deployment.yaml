@@ -1,0 +1,58 @@
+# 毕业三件套 ③: 2 副本 + LeaderElection(租约选主) + webhook 证书挂载
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: microservice-operator
+  namespace: platform-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: microservice-operator
+  namespace: platform-system
+  labels: {app.kubernetes.io/managed-by: microservice-operator}
+spec:
+  replicas: 2                      # 双副本 —— LeaderElection 保证单写者
+  selector:
+    matchLabels: {name: microservice-operator}
+  template:
+    metadata:
+      labels: {name: microservice-operator}
+    spec:
+      serviceAccountName: microservice-operator
+      containers:
+        - name: manager
+          image: microservice-operator:local
+          imagePullPolicy: IfNotPresent
+          args:
+            - --leader-elect                       # 毕业三件套 ②: 租约选主
+            - --metrics-bind-address=:8080
+            - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
+          ports:
+            - {name: metrics, containerPort: 8080}
+            - {name: webhook, containerPort: 9443}
+          volumeMounts:
+            - {name: webhook-certs, mountPath: /tmp/k8s-webhook-server/serving-certs, readOnly: true}
+      volumes:
+        - name: webhook-certs
+          secret: {secretName: microservice-webhook-certs}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: microservice-webhook-service
+  namespace: platform-system
+spec:
+  selector: {name: microservice-operator}
+  ports:
+    - {name: webhook, port: 443, targetPort: 9443}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: microservice-operator-metrics
+  namespace: platform-system
+spec:
+  selector: {name: microservice-operator}
+  ports:
+    - {name: metrics, port: 8080, targetPort: 8080}
