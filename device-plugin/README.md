@@ -17,7 +17,7 @@ cd device-plugin/01_minimal_fakegpu
 | 项目 | 主题 | 一句话 | 状态 |
 |:---|:---|:---|:---:|
 | [01_minimal_fakegpu](01_minimal_fakegpu/README.md) | 极简假 GPU 插件 | Register/ListAndWatch/Allocate 三接口最小闭环 + 关流归零对照 | ✅ |
-| 02_protocol_introspection | 协议逆向观测 | socket 目录勘察 + grpcurl 反射 + kubelet 重启重注册 | 🚧 |
+| [02_protocol_introspection](02_protocol_introspection/README.md) | 协议逆向观测 | socket/checkpoint 勘察 + dp_probe 直连 ListAndWatch 流 + kubelet 重启零重注册 vs 重注册对照 | ✅ |
 | 03_health_report | 健康上报 | Unhealthy 的传播链：设备级隔离与 Pod 事件 | |
 
 后续 04-14 见 [docs/device_plugin.md](../docs/device_plugin.md) 总表（分配挂载 → 拓扑调度 → 生产化生态 → DRA 与毕业）。
