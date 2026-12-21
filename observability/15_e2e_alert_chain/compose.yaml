@@ -1,0 +1,44 @@
+# =============================================================================
+# 15 · 端到端告警链路 —— 编排文件
+# synth-exporter(可编程故障源) + prometheus(9091) + alertmanager(9093) + mock(9094)
+# 全链路: 故障注入 → 抓取 → 规则 pending→firing → AM 路由 → mock 通知 → 计时落盘
+# =============================================================================
+services:
+  synth-exporter:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/exporter.py:/app/exporter.py:ro
+    command: ["python", "/app/exporter.py"]
+    ports:
+      - "9101:9101"   # 控制口/指标口发布到宿主: 脚本注入 + 可手动玩故障开关
+    networks: [obs-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/rules:/etc/prometheus/rules:ro
+    networks: [obs-net]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports: ["9093:9093"]
+    volumes:
+      - ./configs/am/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--cluster.listen-address="
+    networks: [obs-net]
+
+  webhook-mock:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/mock_receiver.py:/app/mock_receiver.py:ro
+      - ./data:/data
+    command: ["python", "/app/mock_receiver.py"]
+    ports: ["9094:9094"]
+    networks: [obs-net]
+
+networks:
+  obs-net:

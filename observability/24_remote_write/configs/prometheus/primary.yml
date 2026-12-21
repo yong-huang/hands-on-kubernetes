@@ -1,0 +1,24 @@
+# =============================================================================
+# 24 · 主 Prometheus: 抓 synth + remote_write 到远端(第二台 Prometheus)
+# remote_write 是推式长期存储的标准入口: 队列分片/重试/时间戳原样保留
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+remote_write:
+  - url: "http://prom-remote:9090/api/v1/write"
+    queue_config:
+      capacity: 2500
+      max_shards: 1
+      batch_send_deadline: 5s
+
+scrape_configs:
+  - job_name: "synth"
+    static_configs:
+      - targets: ["synth:9101"]
+
+  - job_name: "prometheus"     # 自抓取: remote_write 队列指标在 TSDB 可查的前提
+    static_configs:
+      - targets: ["localhost:9090"]

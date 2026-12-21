@@ -1,0 +1,22 @@
+# =============================================================================
+# 14 · 风暴模式 AM 配置（bad）：group_by: ["..."] —— 按全部标签分组
+# 每条告警的完整标签集各成一组 → 5 条 TargetDown = 5 封独立通知（风暴）。
+# ⚠️ 易混语义：group_by: [] 是"按空键分组"= 全部告警并成一个组（反而是收口）；
+#    真正的"不聚合、每条一封"必须用特殊值 "..."（按所有标签分组）。
+# 切换到 good 配置由脚本 cp 覆盖本文件后 restart AM。
+# =============================================================================
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: storm-log
+  group_by: ["..."]     # 按"全部标签"分组: 每条告警独立成组独立通知
+  group_wait: 1s
+  group_interval: 2s
+  repeat_interval: 1h
+
+receivers:
+  - name: storm-log
+    webhook_configs:
+      - url: http://webhook-mock:9094/notify
+        send_resolved: true

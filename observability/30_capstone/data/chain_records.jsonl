@@ -1,0 +1,6 @@
+{"scenario":"宕机","alert":"SynthTargetDown","injected_at":1797865377.229,"detected_at":1797865395.365,"latency_s":18.1,"metric":"mttd"}
+{"scenario":"劣化","alert":"SynthErrorRatioHigh","injected_at":1797865416.091,"detected_at":1797865430.365,"latency_s":14.3,"metric":"mttd"}
+{"scenario":"消失","alert":"SynthMetricMissing","injected_at":1797865450.636,"detected_at":1797865465.365,"latency_s":14.7,"metric":"mttd"}
+{"scenario":"慢抓取","alert":"SynthScrapeSlow","injected_at":1797865486.199,"detected_at":1797865500.365,"latency_s":14.2,"metric":"mttd"}
+{"scenario":"基数炸弹","alert":"SynthTargetDown","injected_at":1797865520.754,"detected_at":1797865535.365,"latency_s":14.6,"metric":"mttd"}
+{"scenario":"风暴降噪","alert":"StormDemo","injected_at":1797865556.319,"detected_at":1797865558.468,"latency_s":2.1,"metric":"mttn"}

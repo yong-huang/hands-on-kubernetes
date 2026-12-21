@@ -1,0 +1,21 @@
+# =============================================================================
+# 26 · 基数预案告警(预案二: detection) —— head series 与 sample-limit 拒抓
+# =============================================================================
+groups:
+  - name: guard
+    rules:
+      - alert: HeadSeriesHigh
+        expr: prometheus_tsdb_head_series > 1500
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "head series 逼近 sample_limit, 基数炸弹风险"
+          runbook_url: "runbooks/HeadSeriesHigh.md"
+
+      - alert: CardsTargetDown
+        expr: up{job="cards"} == 0
+        for: 15s
+        labels: {severity: critical, team: sre}
+        annotations:
+          summary: "cards target 抓取失败(sample_limit 拒抓即此形态)"
+          runbook_url: "runbooks/CardsTargetDown.md"

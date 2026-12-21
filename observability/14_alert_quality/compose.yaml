@@ -1,0 +1,65 @@
+# =============================================================================
+# 14 · 告警质量治理 —— 编排文件
+# 20 个 nginx target + prometheus(9091) + alertmanager(9093) + webhook mock(9094)。
+# 风暴来源：停 5 个 target → up==0 每实例一条序列 → 5 条 TargetDown 告警。
+# 收口对比：group_by: []（每条一封，风暴）vs group_by: [alertname]（合并 1 封）。
+# 配置切换由脚本 cp 覆盖挂载的 alertmanager.yml 后 restart（restart 同时清 nflog）。
+# =============================================================================
+x-nginx: &nginx-svc
+  image: nginx:alpine
+  volumes:
+    - ./configs/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+  networks: [obs-net]
+
+services:
+  nginx-1: *nginx-svc
+  nginx-2: *nginx-svc
+  nginx-3: *nginx-svc
+  nginx-4: *nginx-svc
+  nginx-5: *nginx-svc
+  nginx-6: *nginx-svc
+  nginx-7: *nginx-svc
+  nginx-8: *nginx-svc
+  nginx-9: *nginx-svc
+  nginx-10: *nginx-svc
+  nginx-11: *nginx-svc
+  nginx-12: *nginx-svc
+  nginx-13: *nginx-svc
+  nginx-14: *nginx-svc
+  nginx-15: *nginx-svc
+  nginx-16: *nginx-svc
+  nginx-17: *nginx-svc
+  nginx-18: *nginx-svc
+  nginx-19: *nginx-svc
+  nginx-20: *nginx-svc
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/rules:/etc/prometheus/rules:ro
+    networks: [obs-net]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports: ["9093:9093"]
+    volumes:
+      - ./configs/am/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--cluster.listen-address="   # 单实例教学: 关掉集群 gossip
+      - "--log.level=debug"           # 教学可见性: 投递决策留痕
+    networks: [obs-net]
+
+  webhook-mock:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/mock_receiver.py:/app/mock_receiver.py:ro
+      - ./data:/data
+    command: ["python", "/app/mock_receiver.py"]
+    ports: ["9094:9094"]
+    networks: [obs-net]
+
+networks:
+  obs-net:

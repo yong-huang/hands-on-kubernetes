@@ -1,0 +1,47 @@
+# =============================================================================
+# 21 · mixin 规则单测: nodeA 填满(6% 可用)持续 → firing; nodeB 健康(40%)静默
+# values 阶梯: avail_bytes 恒定, size_bytes 恒定(比值固定)
+# =============================================================================
+rule_files:
+  - node_mixin.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="nodeA:9100",device="sda1",fstype="ext4",mountpoint="/"}'
+        values: "10e9+0x20"
+      - series: 'node_filesystem_size_bytes{instance="nodeA:9100",device="sda1",fstype="ext4",mountpoint="/"}'
+        values: "2e11+0x20"
+      - series: 'node_filesystem_readonly{instance="nodeA:9100",device="sda1",fstype="ext4",mountpoint="/"}'
+        values: "0+0x20"
+      - series: 'node_filesystem_avail_bytes{instance="nodeB:9100",device="sda1",fstype="ext4",mountpoint="/"}'
+        values: "8e10+0x20"
+      - series: 'node_filesystem_size_bytes{instance="nodeB:9100",device="sda1",fstype="ext4",mountpoint="/"}'
+        values: "2e11+0x20"
+      - series: 'node_filesystem_readonly{instance="nodeB:9100",device="sda1",fstype="ext4",mountpoint="/"}'
+        values: "0+0x20"
+    promql_expr_test:
+      - expr: ALERTS{alertname="NodeFilesystemAlmostFull",alertstate="pending",instance="nodeA:9100"}
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="NodeFilesystemAlmostFull",alertstate="pending",device="sda1",fstype="ext4",instance="nodeA:9100",mountpoint="/",severity="warning",team="sre"}'
+            value: 1
+      - expr: ALERTS{alertname="NodeFilesystemAlmostFull",alertstate="firing",instance="nodeB:9100"}
+        eval_time: 8m
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 6m           # for: 5m 满一个评估周期
+        alertname: NodeFilesystemAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: sre
+              device: sda1
+              fstype: ext4
+              instance: nodeA:9100
+              mountpoint: /
+            exp_annotations:
+              summary: "文件系统可用空间不足 10%"
+              runbook_url: "runbooks/NodeFilesystemAlmostFull.md"

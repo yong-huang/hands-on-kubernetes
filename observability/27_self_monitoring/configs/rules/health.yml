@@ -1,0 +1,62 @@
+# =============================================================================
+# 27 · 8 项自监控健康告警 —— 与健康面板共用同一批表达式(面板即告警同源)
+# =============================================================================
+groups:
+  - name: self-health
+    rules:
+      - alert: SelfScrapeDown
+        expr: up{job="prometheus"} == 0
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "自监控抓取失联"
+          runbook_url: "runbooks/SelfScrapeDown.md"
+      - alert: HeadSeriesHigh
+        expr: prometheus_tsdb_head_series > 50000
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "head 序列数异常膨胀"
+          runbook_url: "runbooks/HeadSeriesHigh.md"
+      - alert: WalTruncateFail
+        expr: increase(prometheus_wal_truncations_failed_total[10m]) > 0
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "WAL 截断失败"
+          runbook_url: "runbooks/WalTruncateFail.md"
+      - alert: SelfScrapeSlow
+        expr: scrape_duration_seconds{job="prometheus"} > 1
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "自监控抓取耗时超 1s"
+          runbook_url: "runbooks/SelfScrapeSlow.md"
+      - alert: RuleEvalFailures
+        expr: increase(prometheus_rule_evaluation_failures_total[10m]) > 0
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "规则评估失败"
+          runbook_url: "runbooks/RuleEvalFailures.md"
+      - alert: ConfigReloadFail
+        expr: prometheus_config_last_reload_successful == 0
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "配置热加载失败"
+          runbook_url: "runbooks/ConfigReloadFail.md"
+      - alert: NotifyFailures
+        expr: increase(alertmanager_notifications_failed_total[10m]) > 0
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "告警通知投递失败"
+          runbook_url: "runbooks/NotifyFailures.md"
+      - alert: SlowTargetScrape
+        expr: scrape_duration_seconds{job="slow-target"} > 1
+        for: 30s
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "慢 target 抓取耗时超 1s"
+          runbook_url: "runbooks/SlowTargetScrape.md"

@@ -1,0 +1,20 @@
+# =============================================================================
+# 15 · 端到端链路抓取配置: 合成 exporter + 三条告警规则(for: 10s 教学加速)
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/rules/synth.yml
+
+scrape_configs:
+  - job_name: "synth"
+    static_configs:
+      - targets: ["synth-exporter:9101"]

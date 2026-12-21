@@ -1,0 +1,69 @@
+# =============================================================================
+# 25 · 三支柱同屏 —— 编排文件(全部本地镜像)
+# emitter(单 trace_id 三载体) + prometheus + loki/promtail + jaeger + grafana
+# 时间轴对齐 ≤2s: span/log/exemplar 三处 ts 同秒; 互跳: dashboard data link
+# =============================================================================
+services:
+  emitter:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/emitter.py:/app/emitter.py:ro
+      - logs:/logs
+      - ./data:/data
+    command: ["python", "/app/emitter.py"]
+    ports: ["9101:9101"]
+    networks: [obs-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --enable-feature=exemplar-storage
+    networks: [obs-net]
+
+  loki:
+    image: grafana/loki:3.1.0
+    ports: ["3100:3100"]
+    volumes:
+      - ./configs/loki/loki-config.yaml:/etc/loki/config.yaml:ro
+    command: ["-config.file=/etc/loki/config.yaml"]
+    networks: [obs-net]
+
+  promtail:
+    image: grafana/promtail:3.1.0
+    volumes:
+      - ./configs/promtail/promtail-config.yaml:/etc/promtail/config.yaml:ro
+      - logs:/logs
+      - positions:/positions
+    command: ["-config.file=/etc/promtail/config.yaml"]
+    networks: [obs-net]
+    depends_on: [loki]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    ports: ["16686:16686", "4318:4318"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    networks: [obs-net]
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [obs-net]
+
+networks:
+  obs-net:
+
+volumes:
+  logs:
+  positions:

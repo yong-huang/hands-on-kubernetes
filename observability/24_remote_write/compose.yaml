@@ -1,0 +1,35 @@
+# =============================================================================
+# 24 · 长期存储 remote_write —— 编排文件(双 Prometheus 方案, 镜像全本地)
+# ⚠️ 原计划 VictoriaMetrics——镜像拉取不可达(实测 3 轮), 改用第二台 Prometheus
+#    开启 --web.enable-remote-write-receiver 作远端(标准 remote_write 语义不变);
+#    VM 版本待镜像可得后替换(README 记录降级)
+# prom-primary(9091: 抓 synth + remote_write) → prom-remote(9092: 接收端)
+# =============================================================================
+services:
+  synth:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/synth.py:/app/synth.py:ro
+    command: ["python", "/app/synth.py"]
+    networks: [obs-net]
+
+  prom-primary:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/primary.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+
+  prom-remote:
+    image: prom/prometheus:latest
+    ports: ["9092:9090"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver   # 开启 remote_write 接收端(默认关闭)
+      - --storage.tsdb.retention.time=1d
+    volumes:
+      - ./configs/prometheus/remote.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+
+networks:
+  obs-net:

@@ -1,0 +1,18 @@
+# =============================================================================
+# 15 · AM 配置: 单 receiver + 按 alertname 分组(三类告警天然三组)
+# =============================================================================
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: chain-log
+  group_by: [alertname]
+  group_wait: 1s
+  group_interval: 2s
+  repeat_interval: 1h
+
+receivers:
+  - name: chain-log
+    webhook_configs:
+      - url: http://webhook-mock:9094/notify
+        send_resolved: true

@@ -1,0 +1,31 @@
+# =============================================================================
+# 13 · 通知渠道与模板 —— 编排文件
+# alertmanager(9093) + mailpit(1025 SMTP / 8025 Web&API)。
+# 告警仍走 API 注入（不依赖 Prometheus），邮件落在 mailpit 里供 API 断言。
+# ⚠️ 原计划用 mailhog/mailhog:v1.0.1——实测 Docker Hub 直连超时且 daocloud 白名单
+#    拒绝（mailhog 已停止维护、无官方 arm64 镜像），换其继任者 mailpit：
+#    端口与 SMTP 行为一致；Web API 形状差异（v1/v2、列表不含 Body）在脚本中归一。
+# =============================================================================
+services:
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./configs/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./configs/templates:/etc/alertmanager/templates:ro
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--cluster.listen-address="   # 单实例教学: 关掉集群 gossip
+      - "--log.level=debug"           # 教学可见性: 投递决策与 SMTP 交互全部留痕
+    networks: [am-net]
+
+  mailpit:
+    image: axllent/mailpit:v1.24
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI + API
+    networks: [am-net]
+
+networks:
+  am-net:

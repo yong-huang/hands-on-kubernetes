@@ -1,0 +1,119 @@
+# =============================================================================
+# 12 · 告警规则工程 —— 10 条告警规则（四信号 + exporter 哨兵 + 错误预算）
+#
+# 每条规则四要素：expr 阈值 / for 持续时间 / severity 分级 / runbook_url 指引。
+# 依赖 lab 09 的告警就绪层 recording rule：job:http_error_ratio:rate5m
+# （所以本文件与 pyshop_rules.yml 必须同时加载）。
+# for 的语义：条件持续满足 for 时长才 firing——pending 期间只记录不通知。
+# =============================================================================
+groups:
+  - name: pyshop-alerts
+    rules:
+      # ── 错误信号：错误率（错误预算的分子）──
+      - alert: PyshopErrorRateHigh
+        expr: job:http_error_ratio:rate5m > 0.05
+        for: 1m
+        labels:
+          severity: warning
+          team: pyshop
+        annotations:
+          summary: "pyshop 错误率超过 5% SLO"
+          runbook_url: "runbooks/PyshopErrorRateHigh.md"
+
+      - alert: PyshopErrorRateCritical
+        expr: job:http_error_ratio:rate5m > 0.20
+        for: 2m
+        labels:
+          severity: critical
+          team: pyshop
+        annotations:
+          summary: "pyshop 错误率超过 20%（critical 分级：比 warning 更严重的同一问题）"
+          runbook_url: "runbooks/PyshopErrorRateCritical.md"
+
+      # ── 错误预算快速燃烧（SLO 99.5% → 错误率预算 0.5%，10% 比率 = 20 倍燃烧速度）──
+      - alert: PyshopErrorBudgetBurn
+        expr: job:http_error_ratio:rate5m > 0.10
+        for: 5m
+        labels:
+          severity: critical
+          team: pyshop
+        annotations:
+          summary: "错误预算燃烧速度 20 倍——5 分钟内烧掉一周预算"
+          runbook_url: "runbooks/PyshopErrorBudgetBurn.md"
+
+      # ── 延迟信号：P99 长尾 ──
+      - alert: PyshopHighLatencyP99
+        expr: histogram_quantile(0.99, sum by (le) (rate(pyshop_request_duration_seconds_bucket[5m]))) > 1
+        for: 3m
+        labels:
+          severity: warning
+          team: pyshop
+        annotations:
+          summary: "pyshop P99 延迟超过 1s"
+          runbook_url: "runbooks/PyshopHighLatencyP99.md"
+
+      # ── exporter 哨兵 ①：抓取目标失联 ──
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: pyshop
+        annotations:
+          summary: "抓取目标失联（up==0）"
+          runbook_url: "runbooks/TargetDown.md"
+
+      # ── exporter 哨兵 ②：指标序列整体消失 ──
+      - alert: PyshopMetricsMissing
+        expr: absent(pyshop_http_requests_total)
+        for: 3m
+        labels:
+          severity: critical
+          team: pyshop
+        annotations:
+          summary: "pyshop 指标序列整体消失（absent 哨兵）"
+          runbook_url: "runbooks/PyshopMetricsMissing.md"
+
+      # ── 抓取性能哨兵：抓取本身超时边缘 ──
+      - alert: PyshopScrapeDurationHigh
+        expr: scrape_duration_seconds{job="pyshop-api"} > 1
+        for: 3m
+        labels:
+          severity: warning
+          team: pyshop
+        annotations:
+          summary: "pyshop 抓取耗时超过 1s（逼近超时边缘）"
+          runbook_url: "runbooks/PyshopScrapeDurationHigh.md"
+
+      # ── 饱和信号：支付失败堆积 ──
+      - alert: PyshopPaymentsFailing
+        expr: increase(pyshop_payments_total{status="failed"}[5m]) > 3
+        for: 2m
+        labels:
+          severity: critical
+          team: pyshop
+        annotations:
+          summary: "5 分钟内支付失败超过 3 笔"
+          runbook_url: "runbooks/PyshopPaymentsFailing.md"
+
+      # ── 业务哨兵：拒绝单速率尖峰 ──
+      - alert: PyshopOrdersRejectedSpike
+        expr: sum(rate(pyshop_orders_total{status="rejected"}[5m])) > 0.5
+        for: 1m
+        labels:
+          severity: warning
+          team: pyshop
+        annotations:
+          summary: "订单拒绝速率超过 0.5/s"
+          runbook_url: "runbooks/PyshopOrdersRejectedSpike.md"
+
+      # ── 流量哨兵：请求速率骤降 ──
+      - alert: PyshopLowRequestRate
+        expr: sum(job:http_requests:rate5m) < 0.1
+        for: 5m
+        labels:
+          severity: warning
+          team: pyshop
+        annotations:
+          summary: "pyshop 请求速率骤降至 0.1/s 以下"
+          runbook_url: "runbooks/PyshopLowRequestRate.md"

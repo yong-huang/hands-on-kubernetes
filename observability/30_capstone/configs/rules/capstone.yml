@@ -1,0 +1,38 @@
+# =============================================================================
+# 30 · 六场景演练的告警规则(5 条 + 风暴走 API 注入) —— 全部过 lab 29 约定门禁
+# for: 10s 教学加速。
+# =============================================================================
+groups:
+  - name: capstone
+    rules:
+      - alert: SynthTargetDown
+        expr: up{job="synth"} == 0
+        for: 10s
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "synth target 抓取失败(宕机/炸弹拒抓共形态)"
+          runbook_url: "runbooks/SynthTargetDown.md"
+
+      - alert: SynthErrorRatioHigh
+        expr: synth_error_ratio > 0.5
+        for: 10s
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "合成错误率超过 50%"
+          runbook_url: "runbooks/SynthErrorRatioHigh.md"
+
+      - alert: SynthMetricMissing
+        expr: absent(synth_metric)
+        for: 10s
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "合成指标序列消失(absent 哨兵)"
+          runbook_url: "runbooks/SynthMetricMissing.md"
+
+      - alert: SynthScrapeSlow
+        expr: scrape_duration_seconds{job="synth"} > 1
+        for: 10s
+        labels: {severity: warning, team: pyshop}
+        annotations:
+          summary: "synth 抓取耗时超 1s(慢响应)"
+          runbook_url: "runbooks/SynthScrapeSlow.md"

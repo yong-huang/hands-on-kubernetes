@@ -1,0 +1,12 @@
+{{ define "custom.subject" }}[{{ .Status }}] {{ .CommonLabels.alertname }} ×{{ len .Alerts }}{{ end }}
+
+{{ define "custom.body" }}
+<h3>{{ .CommonLabels.team }} 团队告警</h3>
+<p>分组: {{ .GroupLabels.alertname }} | 状态: {{ .Status }} | 条数: {{ len .Alerts }}</p>
+<ul>
+{{ range .Alerts }}
+  <li>{{ .Labels.instance }} — {{ .Annotations.summary }}</li>
+{{ end }}
+</ul>
+<p>runbook: {{ .CommonAnnotations.runbook_url }}</p>
+{{ end }}

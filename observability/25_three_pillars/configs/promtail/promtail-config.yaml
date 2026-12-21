@@ -1,0 +1,30 @@
+# =============================================================================
+# 22 · promtail 配置: 读共享日志文件 → json 解析 → 低基数 label 化
+# 基数治理落点: endpoint(个位数) 做 label; trace_id(每请求唯一) 留在 json 字段,
+# 绝不 label 化 —— 后者会让流数随请求量线性爆炸
+# =============================================================================
+server:
+  http_listen_port: 9080
+positions:
+  filename: /positions/positions.yaml
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: pillarlogs
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: pillarlogs
+          __path__: /logs/*.log
+    pipeline_stages:
+      - json:
+          expressions:
+            ts: ts
+            endpoint: endpoint
+            status: status
+            trace_id: trace_id
+      - timestamp:
+          source: ts
+          format: RFC3339Nano
+      - labels:
+          endpoint:

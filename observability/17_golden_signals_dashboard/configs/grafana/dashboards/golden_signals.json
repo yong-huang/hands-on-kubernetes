@@ -1,0 +1,70 @@
+{
+  "uid": "golden-signals",
+  "title": "17 · 黄金四信号仪表盘",
+  "schemaVersion": 39,
+  "tags": ["lab17", "pyshop", "golden-signals"],
+  "time": { "from": "now-30m", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "endpoint",
+        "label": "端点",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": { "query": "label_values(pyshop_http_requests_total, endpoint)", "refId": "var-endpoint" },
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "【流量】请求速率（按端点）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "四信号之流量: 单位时间请求量, 容量规划与骤降哨兵的基础",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (endpoint) (rate(pyshop_http_requests_total{endpoint=~\"$endpoint\"}[5m]))" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "【错误】错误率（非 2xx 占比）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "四信号之错误: 对用户可见的失败比例, SLO 的分子",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(pyshop_http_requests_total{status!~\"2..\"}[5m])) / sum(rate(pyshop_http_requests_total[5m]))" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "【延迟】P99（直方图插值）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "四信号之延迟: 长尾分位数, 看 99% 用户的最坏体验",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.99, sum by (le) (rate(pyshop_request_duration_seconds_bucket[5m])))" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "【饱和】支付失败堆积（5m 增量）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "四信号之饱和: 资源/队列的堆积程度, 教学映射为支付失败堆积",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(pyshop_payments_total{status=\"failed\"}[5m]))" }
+      ]
+    }
+  ]
+}

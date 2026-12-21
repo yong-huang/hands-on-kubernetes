@@ -1,0 +1,50 @@
+# =============================================================================
+# 17 · 黄金四信号仪表盘 —— 编排文件(与 16 同构, 仪表盘换成四信号版)
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    ports: ["8000:8000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+  traffic:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/traffic.py:/app/traffic.py:ro
+    command: ["python", "/app/traffic.py"]
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin   # 教学栈固定口令, 非生产形态
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [obs-net]
+    depends_on:
+      - prometheus
+
+networks:
+  obs-net:

@@ -1,0 +1,11 @@
+# =============================================================================
+# 16 · Grafana 数据源 provisioning —— uid 固定为 prometheus, 面板/变量按 uid 引用
+# =============================================================================
+apiVersion: 1
+datasources:
+  - name: prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true

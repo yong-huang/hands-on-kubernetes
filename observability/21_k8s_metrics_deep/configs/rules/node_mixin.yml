@@ -1,0 +1,21 @@
+# =============================================================================
+# 21 · node-exporter mixin 风格告警(kubernetes-mixin 的 node-exporter 家族)
+# NodeFilesystemAlmostFull: 可用空间 <10% 且分区可写 —— mixin 原版 for: 1h,
+# 教学缩短为 5m(单测里 pending 5 步)。
+# =============================================================================
+groups:
+  - name: node-mixin
+    rules:
+      - alert: NodeFilesystemAlmostFull
+        expr: |
+          (
+            node_filesystem_avail_bytes{fstype!~"tmpfs|nsfs|squashfs|overlay|ramfs"}
+              / node_filesystem_size_bytes{fstype!~"tmpfs|nsfs|squashfs|overlay|ramfs"} < 0.1
+            and
+            node_filesystem_readonly{fstype!~"tmpfs|nsfs|squashfs|overlay|ramfs"} == 0
+          )
+        for: 5m
+        labels: {severity: warning, team: sre}
+        annotations:
+          summary: "文件系统可用空间不足 10%"
+          runbook_url: "runbooks/NodeFilesystemAlmostFull.md"

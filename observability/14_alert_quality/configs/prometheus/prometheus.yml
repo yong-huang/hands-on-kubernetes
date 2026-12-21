@@ -1,0 +1,20 @@
+# =============================================================================
+# 14 · 抓取配置：20 个 nginx target + TargetDown 告警规则
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/rules/storm.yml
+
+scrape_configs:
+  - job_name: "storm-targets"
+    static_configs:
+      - targets: ["nginx-1:80", "nginx-2:80", "nginx-3:80", "nginx-4:80", "nginx-5:80", "nginx-6:80", "nginx-7:80", "nginx-8:80", "nginx-9:80", "nginx-10:80", "nginx-11:80", "nginx-12:80", "nginx-13:80", "nginx-14:80", "nginx-15:80", "nginx-16:80", "nginx-17:80", "nginx-18:80", "nginx-19:80", "nginx-20:80"]

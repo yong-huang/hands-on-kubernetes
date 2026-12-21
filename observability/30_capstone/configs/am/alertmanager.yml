@@ -1,0 +1,13 @@
+global:
+  resolve_timeout: 1m
+route:
+  receiver: capstone-mock
+  group_by: [alertname]
+  group_wait: 1s
+  group_interval: 2s
+  repeat_interval: 1h
+receivers:
+  - name: capstone-mock
+    webhook_configs:
+      - url: http://webhook-mock:9094/notify
+        send_resolved: true

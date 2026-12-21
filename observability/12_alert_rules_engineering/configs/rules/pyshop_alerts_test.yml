@@ -1,0 +1,314 @@
+# =============================================================================
+# 12 · 告警规则单元测试（promtool test rules）—— pending→firing 时间推进全覆盖
+#
+# 输入序列设计（evaluation_interval 1m，整数步进，期望值可手算）：
+#   错误率 0.3：每分钟 ok +42 / err +18 → (18)/(42+18) = 0.3
+#   低流量 0.05/s：每分钟 +3 → 3/60 = 0.05
+#
+# pending→firing 断言分两段：
+#   pending 用 promql_expr_test 断言 ALERTS{alertstate="pending"}；
+#   firing 用 alert_rule_test——⚠️ 条目级必填顶层 alertname（不在 exp_labels 里），
+#   且 exp_labels / exp_annotations 必须与告警实际标签/注解完全一致。
+#
+# 首值时序（本文件最易踩的坑）：
+#   rate/increase/histogram_quantile(rate(...)) 都需要 ≥2 个采样点 → 首个结果在 1m
+#   → 这类规则的 pending 从 1m 起算，firing = 1m + for，不是 0 + for；
+#   gauge/absent 类（up、scrape_duration）0 时刻即有值 → firing = for。
+#
+# v3 速率语义（prom/prometheus:latest = 3.x，与 2.x 的半区间外推不同）：
+#   rate = 窗口内 delta ÷ 窗口全长（[5m] = 300s）——每分钟 +60 → rate = 60/300 = 0.2，
+#   不是 60/60 = 1.0；increase = 窗口内原始 delta，无外推。
+#   手算期望值必须按这个语义。
+#
+# 标签集来源（决定 exp_labels 能写哪些字段）：
+#   走 recording rule（sum by (job)）→ 只有 job，无 instance；
+#   走聚合表达式（sum / histogram_quantile(sum by (le))）→ job/instance 全丢；
+#   走原始序列（up / increase / scrape_duration）→ job+instance 都在。
+# =============================================================================
+rule_files:
+  - pyshop_rules.yml
+  - pyshop_alerts.yml
+
+# ⚠️ 必须与 pyshop_rules.yml 的组 interval (5s) 一致：promtool 对不同步进的组
+# 并行推进虚拟时钟，recording 组(5s)与告警组(1m)交错时，告警组可能先于
+# recording 组评估同一时刻——rate 类序列在 t<1m 无输出，告警 pending 起点
+# 整体后移 1m，firing 断言随机失败（实测同文件多次运行结果不同）。
+# 两组统一在 5s 网格上步进后竞态消失。下方所有 eval_time 均为 5s 的倍数。
+evaluation_interval: 5s
+
+tests:
+  # ── 1. PyshopErrorRateHigh（warning, for: 1m）—— 错误率 0.3 持续 ──
+  # 走 recording rule（sum by job）→ 标签只有 {job}；首值 1m → firing 1m+1m=2m
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="200"}'
+        values: "0+42x10"
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="500"}'
+        values: "0+18x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopErrorRateHigh",alertstate="pending"}
+        eval_time: 1m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopErrorRateHigh",alertstate="pending",job="pyshop-api",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 2m30s
+        alertname: PyshopErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+              job: pyshop-api
+            exp_annotations:
+              summary: "pyshop 错误率超过 5% SLO"
+              runbook_url: "runbooks/PyshopErrorRateHigh.md"
+      - eval_time: 5m30s
+        alertname: PyshopErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+              job: pyshop-api
+            exp_annotations:
+              summary: "pyshop 错误率超过 5% SLO"
+              runbook_url: "runbooks/PyshopErrorRateHigh.md"
+
+  # ── 2. PyshopErrorRateCritical（critical, for: 2m）—— 错误率 0.75 ──
+  # 同一错误率同时满足 T1/T2/T3 三条阈值 —— 分级是同一问题的三种严重度
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="500"}'
+        values: "0+30x10"
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="200"}'
+        values: "0+10x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopErrorRateCritical",alertstate="pending"}
+        eval_time: 1m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopErrorRateCritical",alertstate="pending",job="pyshop-api",severity="critical",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 3m30s
+        alertname: PyshopErrorRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+              job: pyshop-api
+            exp_annotations:
+              summary: "pyshop 错误率超过 20%（critical 分级：比 warning 更严重的同一问题）"
+              runbook_url: "runbooks/PyshopErrorRateCritical.md"
+
+  # ── 3. PyshopErrorBudgetBurn（critical, for: 5m，错误率 0.3 > 0.10）──
+  # for: 5m 是 10 条里最长的 —— pending 持续到 6m 才 firing
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="500"}'
+        values: "0+30x10"
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="200"}'
+        values: "0+10x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopErrorBudgetBurn",alertstate="pending"}
+        eval_time: 4m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopErrorBudgetBurn",alertstate="pending",job="pyshop-api",severity="critical",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 6m30s
+        alertname: PyshopErrorBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+              job: pyshop-api
+            exp_annotations:
+              summary: "错误预算燃烧速度 20 倍——5 分钟内烧掉一周预算"
+              runbook_url: "runbooks/PyshopErrorBudgetBurn.md"
+
+  # ── 4. PyshopHighLatencyP99（warning, for: 3m，P99≈9.93s > 1s）──
+  # 桶每分钟递增 90/5/4/1/1（累计 90/95/99/100/101）：P99 分位落在 (2.5,10]
+  # 插值区间 = 2.5 + (0.99*101-99)/(100-99)*7.5 ≈ 9.93
+  # ⚠️ 桶写成恒定值（15+0x10）会让 rate=0 → P99=NaN → 永不触发
+  # 走 histogram_quantile(sum by (le)) → job/instance 全聚合掉
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_request_duration_seconds_bucket{job="pyshop-api",instance="pyshop-api:8000",le="0.5"}'
+        values: "0+90x10"
+      - series: 'pyshop_request_duration_seconds_bucket{job="pyshop-api",instance="pyshop-api:8000",le="1"}'
+        values: "0+95x10"
+      - series: 'pyshop_request_duration_seconds_bucket{job="pyshop-api",instance="pyshop-api:8000",le="2.5"}'
+        values: "0+99x10"
+      - series: 'pyshop_request_duration_seconds_bucket{job="pyshop-api",instance="pyshop-api:8000",le="10"}'
+        values: "0+100x10"
+      - series: 'pyshop_request_duration_seconds_bucket{job="pyshop-api",instance="pyshop-api:8000",le="+Inf"}'
+        values: "0+101x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopHighLatencyP99",alertstate="pending"}
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopHighLatencyP99",alertstate="pending",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 4m30s
+        alertname: PyshopHighLatencyP99
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+            exp_annotations:
+              summary: "pyshop P99 延迟超过 1s"
+              runbook_url: "runbooks/PyshopHighLatencyP99.md"
+
+  # ── 5. TargetDown（critical, for: 1m，up==0）──
+  # up 是 gauge，0 时刻即有值 → firing = for = 1m
+  # 原始序列标签保留 → job+instance 都在
+  - interval: 1m
+    input_series:
+      - series: 'up{job="pyshop-api",instance="pyshop-api:8000"}'
+        values: "0+0x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="TargetDown",alertstate="pending"}
+        eval_time: 30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="TargetDown",alertstate="pending",instance="pyshop-api:8000",job="pyshop-api",severity="critical",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 90s
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+              job: pyshop-api
+              instance: pyshop-api:8000
+            exp_annotations:
+              summary: "抓取目标失联（up==0）"
+              runbook_url: "runbooks/TargetDown.md"
+
+  # ── 6. PyshopPaymentsFailing（critical, for: 2m，increase = 5 > 3）──
+  # increase = 窗口内原始 delta（v3 无外推）：每分钟 +5 → t=1m 起 increase=5 > 3
+  # increase 需 2 个采样点 → 首值 1m → firing 1m+2m=3m
+  # 原始序列标签全保留 → job+instance+status 都在（与 T7 的 sum 聚合对比）
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_payments_total{job="pyshop-api",instance="pyshop-api:8000",status="failed"}'
+        values: "0+5x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopPaymentsFailing",alertstate="pending"}
+        eval_time: 90s
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopPaymentsFailing",alertstate="pending",instance="pyshop-api:8000",job="pyshop-api",severity="critical",status="failed",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 3m30s
+        alertname: PyshopPaymentsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+              job: pyshop-api
+              instance: pyshop-api:8000
+              status: failed
+            exp_annotations:
+              summary: "5 分钟内支付失败超过 3 笔"
+              runbook_url: "runbooks/PyshopPaymentsFailing.md"
+
+  # ── 7. PyshopOrdersRejectedSpike（warning, for: 1m，拒绝速率 0.6/s > 0.5）──
+  # rate = delta ÷ 窗口全长 300s（v3 无外推）：每分钟 +180 → t=1m 起 rate = 0.6 > 0.5
+  # （若写成每分钟 +60，rate = 60/300 = 0.2——直觉的 60/60=1.0 是 2.x 外推时代的错觉）
+  # rate 需 2 个采样点 → 首值 1m → firing 2m
+  # sum(...) 聚合 → job/instance 全丢
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_orders_total{job="pyshop-api",instance="pyshop-api:8000",status="rejected"}'
+        values: "0+180x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopOrdersRejectedSpike",alertstate="pending"}
+        eval_time: 1m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopOrdersRejectedSpike",alertstate="pending",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 2m30s
+        alertname: PyshopOrdersRejectedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+            exp_annotations:
+              summary: "订单拒绝速率超过 0.5/s"
+              runbook_url: "runbooks/PyshopOrdersRejectedSpike.md"
+
+  # ── 8. PyshopMetricsMissing（critical, for: 3m，absent 哨兵）──
+  # 输入序列刻意不含 pyshop_http_requests_total —— absent() 0 时刻即返回 1
+  # absent 无序列可继承 → 标签只有规则自身的 severity/team
+  - interval: 1m
+    input_series:
+      - series: 'up{job="pyshop-api",instance="pyshop-api:8000"}'
+        values: "1+0x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopMetricsMissing",alertstate="pending"}
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopMetricsMissing",alertstate="pending",severity="critical",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 3m30s
+        alertname: PyshopMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+            exp_annotations:
+              summary: "pyshop 指标序列整体消失（absent 哨兵）"
+              runbook_url: "runbooks/PyshopMetricsMissing.md"
+
+  # ── 9. PyshopScrapeDurationHigh（warning, for: 3m，抓取耗时 1.5s > 1s）──
+  # gauge → 0 时刻即有值 → firing = for = 3m
+  # 原始序列 → job+instance 都在
+  - interval: 1m
+    input_series:
+      - series: 'scrape_duration_seconds{job="pyshop-api",instance="pyshop-api:8000"}'
+        values: "1.5+0x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopScrapeDurationHigh",alertstate="pending"}
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopScrapeDurationHigh",alertstate="pending",instance="pyshop-api:8000",job="pyshop-api",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 3m30s
+        alertname: PyshopScrapeDurationHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+              job: pyshop-api
+              instance: pyshop-api:8000
+            exp_annotations:
+              summary: "pyshop 抓取耗时超过 1s（逼近超时边缘）"
+              runbook_url: "runbooks/PyshopScrapeDurationHigh.md"
+
+  # ── 10. PyshopLowRequestRate（warning, for: 5m，速率 0.05/s < 0.1）──
+  # 走 recording rule（sum by job，首值 1m）→ firing 1m+5m=6m
+  # sum(...) 聚合 → job/instance 全丢
+  - interval: 1m
+    input_series:
+      - series: 'pyshop_http_requests_total{job="pyshop-api",instance="pyshop-api:8000",endpoint="/orders",method="POST",status="200"}'
+        values: "0+3x10"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PyshopLowRequestRate",alertstate="pending"}
+        eval_time: 4m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PyshopLowRequestRate",alertstate="pending",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 6m30s
+        alertname: PyshopLowRequestRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+            exp_annotations:
+              summary: "pyshop 请求速率骤降至 0.1/s 以下"
+              runbook_url: "runbooks/PyshopLowRequestRate.md"

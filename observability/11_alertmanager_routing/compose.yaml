@@ -1,0 +1,29 @@
+# =============================================================================
+# 11 · Alertmanager 路由、抑制与静默 —— 编排文件
+# alertmanager (9093 UI/API) + webhook mock receiver (9094, 记录通知供断言)
+# =============================================================================
+services:
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./configs/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      # 单实例教学环境: 关掉集群 gossip (默认占 9094, 与 mock receiver 冲突)
+      - "--cluster.listen-address="
+    networks: [am-net]
+
+  webhook-mock:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/mock_receiver.py:/app/mock_receiver.py:ro
+      - ./data:/data
+    command: ["python", "/app/mock_receiver.py"]
+    ports:
+      - "9094:9094"
+    networks: [am-net]
+
+networks:
+  am-net:

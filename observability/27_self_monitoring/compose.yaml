@@ -1,0 +1,39 @@
+# =============================================================================
+# 27 · 自监控与容量 —— 编排文件
+# prometheus(9091, 自监控 + 8 项健康告警) + grafana(3000, 8 面板同源) + 慢 target
+# =============================================================================
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/rules:/etc/prometheus/rules:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=1d"
+    networks: [obs-net]
+
+  slow-target:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/slow_target.py:/app/slow_target.py:ro
+    command: ["python", "/app/slow_target.py"]
+    networks: [obs-net]
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [obs-net]
+    depends_on:
+      - prometheus
+
+networks:
+  obs-net:

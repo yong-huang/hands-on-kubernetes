@@ -1,0 +1,19 @@
+# =============================================================================
+# 14 · 收口模式 AM 配置（good）：group_by: [alertname] —— 同名告警合并
+# 5 条 TargetDown（不同 instance）→ 1 个分组 → 1 封通知（内含 5 条告警）
+# =============================================================================
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: storm-log
+  group_by: [alertname]   # 收口：同名告警合并为一封
+  group_wait: 1s
+  group_interval: 2s
+  repeat_interval: 1h
+
+receivers:
+  - name: storm-log
+    webhook_configs:
+      - url: http://webhook-mock:9094/notify
+        send_resolved: true

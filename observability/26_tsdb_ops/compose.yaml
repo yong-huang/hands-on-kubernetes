@@ -1,0 +1,27 @@
+# =============================================================================
+# 26 · TSDB 运维深入 —— 编排文件
+# cards exporter(可编程基数) + prometheus(9091, sample_limit 兜底 + 基数告警预案)
+# 磁盘模型: 差分法测边际字节/样本(WAL), ±30% 自洽; 基数炸弹: 超限即响亮失败
+# =============================================================================
+services:
+  cards-exporter:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/cards.py:/app/cards.py:ro
+    command: ["python", "/app/cards.py"]
+    ports: ["9101:9101"]
+    networks: [obs-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/rules:/etc/prometheus/rules:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=1d"   # 教学: 显式声明 retention(盘模型公式参数)
+    networks: [obs-net]
+
+networks:
+  obs-net:

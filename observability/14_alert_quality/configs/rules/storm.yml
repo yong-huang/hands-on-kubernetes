@@ -1,0 +1,16 @@
+# =============================================================================
+# 14 · 风暴规则: up==0 按实例逐条告警 —— 20 个 target 就是 20 条潜在告警
+# for: 10s 为教学加速（评估间隔 5s, 两个评估周期即触发），生产建议 1-5m。
+# =============================================================================
+groups:
+  - name: storm
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 10s
+        labels:
+          severity: critical
+          team: pyshop
+        annotations:
+          summary: "抓取目标失联（up==0）"
+          runbook_url: "runbooks/TargetDown.md"

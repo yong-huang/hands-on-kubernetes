@@ -1,0 +1,32 @@
+# =============================================================================
+# 12 · 告警规则工程 —— 编排文件
+# pyshop-api + prometheus(9091)，挂载 recording rules + alert rules。
+# live 段用「停 pyshop」制造确定性故障：
+#   up==0            → TargetDown(for 1m) pending→firing
+#   absent(...)      → PyshopMetricsMissing(for 3m) pending→firing
+# 断言 pending→firing 的真实时间窗 ≈ for 值。
+# =============================================================================
+services:
+  pyshop-api:
+    build: ../01_pyshop_api/app
+    ports: ["8000:8000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/rules:/etc/prometheus/rules:ro
+    networks: [obs-net]
+    depends_on:
+      pyshop-api:
+        condition: service_healthy
+
+networks:
+  obs-net:

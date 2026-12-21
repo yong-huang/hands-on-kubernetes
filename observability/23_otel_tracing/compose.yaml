@@ -1,0 +1,36 @@
+# =============================================================================
+# 23 · OTel + Tracing —— 编排文件(镜像全部本地: jaeger all-in-one + prometheus + python)
+# trace-emitter 手搓 OTLP/HTTP JSON(≥3 span 父子链) + OpenMetrics exemplar + 关联日志
+# 三向关联: 同一 trace_id 同时落在 trace 后端(jaeger) / metric exemplar / 日志行
+# =============================================================================
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    ports:
+      - "16686:16686"   # UI
+      - "4318:4318"     # OTLP/HTTP
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    networks: [obs-net]
+
+  trace-emitter:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/emitter.py:/app/emitter.py:ro
+      - ./data:/data
+    command: ["python", "/app/emitter.py"]
+    ports: ["9101:9101"]
+    networks: [obs-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --enable-feature=exemplar-storage   # exemplar 入库默认关闭, 不开则 query_exemplars 恒空
+    networks: [obs-net]
+
+networks:
+  obs-net:

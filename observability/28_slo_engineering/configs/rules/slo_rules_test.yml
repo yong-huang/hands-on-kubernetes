@@ -1,0 +1,133 @@
+# =============================================================================
+# 28 · SLO burn rate 单元测试(evaluation_interval 5m —— 长窗数据的现实粒度)
+#
+# ⚠️ promtool values 语法: "v xN" = 从当前值延续 N 个区间(N+1 个样本)!
+# ⚠️ 稀释数学: 好样本本身携带 burn=1(恰在预算上), 加权 burn =
+#     1 + f*(坏样本倍率-1) —— 阈值条件是坏占比 f 而非"倍率>阈值"的直觉换算。
+# 场景阶梯(gauge 错误率, 手算可验):
+#   A 短尖峰:   0.005×20 → 0.08(105m 单步) → 0.005×60   burn_5m=16 但 burn_1h=2.25
+#     → page1 永不入场; ticket(>1×) 因好样本 burn=1 仍会响(预算消耗是永久的)
+#   B 持续劣化: 0.005×10(good 0..50m) → 0.08×14(bad 55m..)  1h 窗坏占比 11/12
+#     → 105m pending → 110m firing
+#   C 6h 窗:    0.005×5 → 0.035×80(bad 30m..)   坏占比 31/37=0.838>5/6
+#     → 180m pending → 185m firing
+#   D 3d/6d 窗: 基线 0.003(0.6 倍, 预算内) → 0.006(1.2 倍)持续   坏占比 f>2/3
+#     → 60m pending → 65m firing
+# 断言时刻均离阈值边界 ≥10%(浮点安全)。
+# =============================================================================
+rule_files:
+  - slo_rules.yml
+
+evaluation_interval: 5m
+
+tests:
+  # ── A. 短尖峰: page1 被长窗稀释, ticket 仍响 ──
+  - interval: 5m
+    input_series:
+      - series: 'synth_error_ratio'
+        values: "0.005x20 0.08x1 0.005x60"
+    promql_expr_test:
+      - expr: slo:burn_rate:5m
+        eval_time: 105m          # 尖峰步: 0.08/0.005 = 16
+        exp_samples:
+          - labels: 'slo:burn_rate:5m'
+            value: 16
+      - expr: slo:burn_rate:1h
+        eval_time: 105m          # 12 样本 1 坏: (11*0.005+0.08)/12/0.005 = 2.25
+        exp_samples:
+          - labels: 'slo:burn_rate:1h'
+            value: 2.25
+      - expr: ALERTS{alertname="SLOBurnPage1"}
+        eval_time: 110m          # 长窗稀释 → page1 从未入场(无样本)
+        exp_samples: []
+      - expr: ALERTS{alertname="SLOBurnTicket",alertstate="pending"}
+        eval_time: 105m          # 好样本 burn=1, 任何超预算样本让 3d 窗 burn>1
+        exp_samples:
+          - labels: 'ALERTS{alertname="SLOBurnTicket",alertstate="pending",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 110m
+        alertname: SLOBurnTicket
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+            exp_annotations:
+              runbook_url: "runbooks/SLOBurnTicket.md"
+              summary: "3d 燃烧超过 1 倍——预算消耗快于计划, 开单处理"
+
+  # ── B. 持续劣化: bad 55m 起, 1h 窗坏占比 11/12 → 105m pending → 110m firing ──
+  - interval: 5m
+    input_series:
+      - series: 'synth_error_ratio'
+        values: "0.005x10 0.08x14"
+    promql_expr_test:
+      - expr: ALERTS{alertname="SLOBurnPage1",alertstate="pending"}
+        eval_time: 100m          # burn = 1+15*(10/12) = 13.5 < 14.4(无样本)
+        exp_samples: []
+      - expr: ALERTS{alertname="SLOBurnPage1",alertstate="pending"}
+        eval_time: 105m          # burn = 1+15*(11/12) = 14.75 > 14.4
+        exp_samples:
+          - labels: 'ALERTS{alertname="SLOBurnPage1",alertstate="pending",severity="critical",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 110m          # pending 满一个评估周期 → firing
+        alertname: SLOBurnPage1
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+            exp_annotations:
+              runbook_url: "runbooks/SLOBurnPage1.md"
+              summary: "1h 燃烧 14.4 倍——每小时烧掉 2% 月度预算"
+
+  # ── C. 6h 窗 page2: 7 倍持续, 坏占比 31/37=0.838>5/6 → 180m pending → 185m firing ──
+  - interval: 5m
+    input_series:
+      - series: 'synth_error_ratio'
+        values: "0.005x5 0.035x80"
+    promql_expr_test:
+      - expr: ALERTS{alertname="SLOBurnPage2",alertstate="pending"}
+        eval_time: 75m           # burn = 1+6*0.625 = 4.75 < 6(无样本)
+        exp_samples: []
+      - expr: ALERTS{alertname="SLOBurnPage2",alertstate="pending"}
+        eval_time: 180m          # burn = 1+6*0.838 = 6.03 > 6
+        exp_samples:
+          - labels: 'ALERTS{alertname="SLOBurnPage2",alertstate="pending",severity="critical",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 185m
+        alertname: SLOBurnPage2
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: pyshop
+            exp_annotations:
+              runbook_url: "runbooks/SLOBurnPage2.md"
+              summary: "6h 燃烧 6 倍——每 6h 烧掉 5% 月度预算"
+
+  # ── D. 3d/6d 窗 ticket: 基线 0.003(0.6 倍, 预算内) → 1.2 倍持续 ──
+  # 加权 burn = 0.6 + f*0.6 > 1 ⟺ f > 2/3 → 60m pending → 65m firing
+  - interval: 5m
+    input_series:
+      - series: 'synth_error_ratio'
+        values: "0.003x3 0.006x1800"
+    promql_expr_test:
+      - expr: ALERTS{alertname="SLOBurnTicket",alertstate="pending"}
+        eval_time: 45m           # f=0.6: burn=0.96 < 1(无样本)
+        exp_samples: []
+      - expr: ALERTS{alertname="SLOBurnTicket",alertstate="pending"}
+        eval_time: 60m           # f=0.692>2/3: burn=1.015 > 1
+        exp_samples:
+          - labels: 'ALERTS{alertname="SLOBurnTicket",alertstate="pending",severity="warning",team="pyshop"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOBurnTicket
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pyshop
+            exp_annotations:
+              runbook_url: "runbooks/SLOBurnTicket.md"
+              summary: "3d 燃烧超过 1 倍——预算消耗快于计划, 开单处理"

@@ -1,0 +1,13 @@
+# =============================================================================
+# 23 · 抓取配置: emitter 的 OpenMetrics 指标(带 exemplar —— trace_id 三向关联的
+# metric 支点)。Prometheus 3.x 默认以 OpenMetrics 协议协商抓取, exemplar 随之入库
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "trace-emitter"
+    static_configs:
+      - targets: ["trace-emitter:9101"]

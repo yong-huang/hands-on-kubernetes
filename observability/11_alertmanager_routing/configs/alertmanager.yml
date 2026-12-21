@@ -1,0 +1,47 @@
+# =============================================================================
+# Alertmanager 路由树配置 —— 教学版（时序参数全部调快，方便断言）
+#
+# route 树: 根路由兜底(default-log), 子路由按 severity+team 二维分发
+# group_by [alertname, team]: 同名同组的告警合并成一次通知
+# inhibit_rules: critical 告警抑制同 instance 的 warning(告警风暴的降噪手段)
+# =============================================================================
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: default-log
+  group_by: [alertname, team]
+  group_wait: 1s        # 教学加速: 生产默认 30s
+  group_interval: 2s    # 教学加速: 生产默认 5m
+  repeat_interval: 1h   # 教学加速: 生产默认 4h
+  routes:
+    # 子路由 1: db 团队的 critical → critical-db receiver
+    - matchers:
+        - severity = "critical"
+        - team = "db"
+      receiver: critical-db
+    # 子路由 2: app 团队的 warning → app-warnings receiver
+    - matchers:
+        - severity = "warning"
+        - team = "app"
+      receiver: app-warnings
+
+receivers:
+  - name: default-log
+    webhook_configs:
+      - url: "http://webhook-mock:9094/notify"
+  - name: critical-db
+    webhook_configs:
+      - url: "http://webhook-mock:9094/notify"
+  - name: app-warnings
+    webhook_configs:
+      - url: "http://webhook-mock:9094/notify"
+
+# 抑制规则: 同 instance 上 critical 存在时, 派生的 warning 不再通知
+# (典型: DB 宕机 critical + 连接超时 warning 同时炸, 只看 critical)
+inhibit_rules:
+  - source_matchers:
+        - severity = "critical"
+    target_matchers:
+        - severity = "warning"
+    equal: ["instance"]

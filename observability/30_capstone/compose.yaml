@@ -1,0 +1,43 @@
+# =============================================================================
+# 30 · 终极串联 —— 编排文件(镜像全本地)
+# synth mega-emitter + prometheus(sample_limit 兜底) + alertmanager + webhook mock
+# 六场景演练: 宕机 / 劣化 / 消失 / 慢抓取 / 基数炸弹 / 风暴降噪
+# =============================================================================
+services:
+  synth:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/synth.py:/app/synth.py:ro
+    command: ["python", "/app/synth.py"]
+    ports: ["9101:9101"]
+    networks: [obs-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9091:9090"]
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/rules:/etc/prometheus/rules:ro
+    networks: [obs-net]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports: ["9093:9093"]
+    volumes:
+      - ./configs/am/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --cluster.listen-address=
+    networks: [obs-net]
+
+  webhook-mock:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/mock_receiver.py:/app/mock_receiver.py:ro
+      - ./data:/data
+    command: ["python", "/app/mock_receiver.py"]
+    ports: ["9094:9094"]
+    networks: [obs-net]
+
+networks:
+  obs-net:

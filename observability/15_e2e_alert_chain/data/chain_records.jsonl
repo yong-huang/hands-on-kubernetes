@@ -1,0 +1,3 @@
+{"fault":"指标劣化","alertname":"SynthErrorRatioHigh","injected_at":1797559890.982,"detected_at":1797559903.494,"notified_at":1797559904.502,"mttd_s":12.5,"mttn_s":1.0}
+{"fault":"指标消失","alertname":"SynthMetricMissing","injected_at":1797559904.626,"detected_at":1797559918.494,"notified_at":1797559919.501,"mttd_s":13.9,"mttn_s":1.0}
+{"fault":"target宕机","alertname":"SynthTargetDown","injected_at":1797559930.741,"detected_at":1797559943.494,"notified_at":1797559944.505,"mttd_s":12.8,"mttn_s":1.0}

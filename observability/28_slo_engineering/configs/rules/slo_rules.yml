@@ -1,0 +1,48 @@
+# =============================================================================
+# 28 · SLO 工程化 —— multiwindow burn rate 规则(4 长窗 + 2 短确认窗)
+# 口径: SLO 99.5% → 错误预算 0.005; burn rate = 实际错误率 ÷ 预算率
+# 倍率阈值(Google SRE Workbook): page1 14.4×(1h) / page2 6×(6h) / ticket 1×(3d)
+# 输入是预聚合错误率 gauge synth_error_ratio(lab 15 的合成 exporter 形态);
+# 生产等价形态是 rate(counter)/total 的 recording rule, 教学取 gauge 以便单测定标。
+# =============================================================================
+groups:
+  - name: slo-burn
+    rules:
+      # ---- burn rate recording rules: 6 个窗口(4 长窗为骨架, 短窗为确认) ----
+      - record: slo:burn_rate:5m
+        expr: avg_over_time(synth_error_ratio[5m]) / 0.005
+      - record: slo:burn_rate:30m
+        expr: avg_over_time(synth_error_ratio[30m]) / 0.005
+      - record: slo:burn_rate:1h
+        expr: avg_over_time(synth_error_ratio[1h]) / 0.005
+      - record: slo:burn_rate:6h
+        expr: avg_over_time(synth_error_ratio[6h]) / 0.005
+      - record: slo:burn_rate:3d
+        expr: avg_over_time(synth_error_ratio[3d]) / 0.005
+      - record: slo:burn_rate:6d
+        expr: avg_over_time(synth_error_ratio[6d]) / 0.005
+
+      # ---- 多窗口告警: 长窗(证据) AND 短窗(时效) —— 单短窗尖峰永不误报 ----
+      - alert: SLOBurnPage1
+        expr: slo:burn_rate:1h > 14.4 and slo:burn_rate:5m > 14.4
+        for: 5m
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "1h 燃烧 14.4 倍——每小时烧掉 2% 月度预算"
+          runbook_url: "runbooks/SLOBurnPage1.md"
+
+      - alert: SLOBurnPage2
+        expr: slo:burn_rate:6h > 6 and slo:burn_rate:30m > 6
+        for: 5m
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "6h 燃烧 6 倍——每 6h 烧掉 5% 月度预算"
+          runbook_url: "runbooks/SLOBurnPage2.md"
+
+      - alert: SLOBurnTicket
+        expr: slo:burn_rate:3d > 1 and slo:burn_rate:6d > 1
+        for: 5m
+        labels: {severity: warning, team: pyshop}
+        annotations:
+          summary: "3d 燃烧超过 1 倍——预算消耗快于计划, 开单处理"
+          runbook_url: "runbooks/SLOBurnTicket.md"

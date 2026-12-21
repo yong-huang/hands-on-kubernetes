@@ -1,0 +1,25 @@
+# =============================================================================
+# 30 · 抓取配置: sample_limit 兜底(场景5) + 自抓取
+# =============================================================================
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/rules/capstone.yml
+
+scrape_configs:
+  - job_name: "synth"
+    sample_limit: 2000      # 基数炸弹兜底
+    static_configs:
+      - targets: ["synth:9101"]
+
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]

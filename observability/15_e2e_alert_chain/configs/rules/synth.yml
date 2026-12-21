@@ -1,0 +1,30 @@
+# =============================================================================
+# 15 · 三类故障各一条规则 —— 宕机 / 指标劣化 / 指标消失
+# for: 10s 教学加速(评估 5s), 生产建议 1-5m。全部带 runbook_url(5 问第 2 条)。
+# =============================================================================
+groups:
+  - name: synth
+    rules:
+      - alert: SynthTargetDown
+        expr: up{job="synth"} == 0
+        for: 10s
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "合成 target 宕机（up==0）"
+          runbook_url: "runbooks/SynthTargetDown.md"
+
+      - alert: SynthErrorRatioHigh
+        expr: synth_error_ratio > 0.5
+        for: 10s
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "合成错误率超过 50%"
+          runbook_url: "runbooks/SynthErrorRatioHigh.md"
+
+      - alert: SynthMetricMissing
+        expr: absent(synth_metric)
+        for: 10s
+        labels: {severity: critical, team: pyshop}
+        annotations:
+          summary: "合成指标序列消失（absent 哨兵）"
+          runbook_url: "runbooks/SynthMetricMissing.md"

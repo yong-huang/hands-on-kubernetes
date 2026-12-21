@@ -1,0 +1,11 @@
+# =============================================================================
+# 16 · Dashboard 文件 provider —— 启动时自动加载目录内全部 JSON
+# =============================================================================
+apiVersion: 1
+providers:
+  - name: lab16
+    folder: labs
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

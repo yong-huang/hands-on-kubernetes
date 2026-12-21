@@ -1,0 +1,116 @@
+{
+  "uid": "pyshop-panels",
+  "title": "16 · Grafana 面板工程",
+  "schemaVersion": 39,
+  "tags": ["lab16", "pyshop"],
+  "time": { "from": "now-30m", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "endpoint",
+        "label": "端点",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": { "query": "label_values(pyshop_http_requests_total, endpoint)", "refId": "var-endpoint" },
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "method",
+        "label": "方法",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": {
+          "query": "label_values(pyshop_http_requests_total{endpoint=~\"$endpoint\"}, method)",
+          "refId": "var-method"
+        },
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "status",
+        "label": "状态码",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": {
+          "query": "label_values(pyshop_http_requests_total{endpoint=~\"$endpoint\",method=~\"$method\"}, status)",
+          "refId": "var-status"
+        },
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "请求速率（按端点）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (endpoint) (rate(pyshop_http_requests_total{endpoint=~\"$endpoint\",method=~\"$method\",status=~\"$status\"}[5m]))" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "存活实例",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum(up{job=\"pyshop-api\"})" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "title": "可用率（1-错误率）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "min": 0, "max": 1, "unit": "percentunit", "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "yellow", "value": 0.99 }, { "color": "green", "value": 0.995 } ] } },
+        "overrides": []
+      },
+      "targets": [
+        { "refId": "A", "expr": "1 - (sum(rate(pyshop_http_requests_total{status!~\"2..\"}[5m])) / sum(rate(pyshop_http_requests_total[5m])))" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "bargauge",
+      "title": "各端点 15m 请求增量",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (endpoint) (increase(pyshop_http_requests_total[15m]))" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "端点速率 Top5",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "refId": "A", "expr": "topk(5, sum by (endpoint) (rate(pyshop_http_requests_total[5m])))", "instant": true, "format": "table" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "heatmap",
+      "title": "延迟分布（直方图桶）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (le) (increase(pyshop_request_duration_seconds_bucket[5m]))", "format": "heatmap" }
+      ]
+    }
+  ]
+}

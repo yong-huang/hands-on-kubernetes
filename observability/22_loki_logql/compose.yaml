@@ -1,0 +1,40 @@
+# =============================================================================
+# 22 · Loki LogQL 进阶 —— 编排文件(镜像均已本地: grafana/loki:3.1.0 + promtail:3.1.0)
+# log-writer(确定性日志源+自报计数) -> promtail(json 管线, 低基数 label) -> loki
+# 双源对拍: LogQL count_over_time vs 发生器自报 emitted/errors, 差 ≤5%
+# =============================================================================
+services:
+  loki:
+    image: grafana/loki:3.1.0
+    ports: ["3100:3100"]
+    volumes:
+      - ./configs/loki/loki-config.yaml:/etc/loki/config.yaml:ro
+    command: ["-config.file=/etc/loki/config.yaml"]
+    networks: [obs-net]
+
+  promtail:
+    image: grafana/promtail:3.1.0
+    volumes:
+      - ./configs/promtail/promtail-config.yaml:/etc/promtail/config.yaml:ro
+      - logs:/logs
+      - positions:/positions
+    command: ["-config.file=/etc/promtail/config.yaml"]
+    networks: [obs-net]
+    depends_on:
+      - loki
+
+  log-writer:
+    image: python:3.13-slim
+    volumes:
+      - ./configs/writer.py:/app/writer.py:ro
+      - logs:/logs
+    command: ["python", "/app/writer.py"]
+    ports: ["9102:9102"]
+    networks: [obs-net]
+
+networks:
+  obs-net:
+
+volumes:
+  logs:
+  positions:

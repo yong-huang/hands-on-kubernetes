@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: "trace-emitter"
+    static_configs:
+      - targets: ["emitter:9101"]

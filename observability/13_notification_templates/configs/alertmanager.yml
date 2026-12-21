@@ -1,0 +1,33 @@
+# =============================================================================
+# 13 · 通知渠道与模板 —— Alertmanager 配置
+# 邮件三要素的路由位置：
+#   To      <- email_configs.to（路由目标）
+#   Subject <- headers.Subject + 自定义模板 custom.subject（状态/告警名/条数）
+#   Body    <- html + 自定义模板 custom.body（逐条展开 labels/annotations）
+# ⚠️ mailpit 默认不开 STARTTLS：smtp_require_tls 必须显式关掉，否则投递失败
+# ⚠️ send_resolved 默认 false：不显式开启就永远收不到恢复邮件
+# =============================================================================
+global:
+  resolve_timeout: 1m
+  smtp_from: "alertmanager@pyshop.dev"
+  smtp_smarthost: "mailpit:1025"
+  smtp_require_tls: false
+
+templates:
+  - /etc/alertmanager/templates/custom.tmpl
+
+route:
+  receiver: oncall-email
+  group_by: [alertname]
+  group_wait: 1s        # 教学加速值，生产默认 30s
+  group_interval: 2s    # 教学加速值，生产默认 5m
+  repeat_interval: 1h
+
+receivers:
+  - name: oncall-email
+    email_configs:
+      - to: "oncall@pyshop.dev"
+        send_resolved: true
+        headers:
+          Subject: '{{ template "custom.subject" . }}'
+        html: '{{ template "custom.body" . }}'

@@ -1,0 +1,16 @@
+# =============================================================================
+# 17 · 指标字典(治理口径) —— 面板/告警允许使用的指标白名单
+# 与 lab 10 的字典同源: 仪表盘引用的每个指标都必须在字典登记, diff=0 即合规。
+# signal 标注该指标服务于哪个黄金信号( exporter 哨兵类不算四信号 )。
+# =============================================================================
+metrics:
+  pyshop_http_requests_total:
+    signal: traffic            # 流量
+  pyshop_request_duration_seconds_bucket:
+    signal: latency            # 延迟
+  pyshop_payments_total:
+    signal: saturation         # 饱和(教学映射: 支付失败堆积)
+  pyshop_orders_total:
+    signal: traffic            # 流量(业务视角)
+  up:
+    signal: exporter           # exporter 哨兵, 非四信号

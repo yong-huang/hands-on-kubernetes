@@ -1,0 +1,85 @@
+{
+  "uid": "pillars",
+  "title": "25 · 三支柱同屏",
+  "schemaVersion": 39,
+  "tags": [
+    "lab25",
+    "pillars"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "trace_id",
+        "label": "trace_id",
+        "type": "textbox",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "【metrics】trace 标记(带 exemplar)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pyshop_trace_mark_total"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "links": [
+            {
+              "title": "跳转 Jaeger trace",
+              "url": "http://localhost:16686/trace/${trace_id}"
+            },
+            {
+              "title": "跳转 Loki 日志",
+              "url": "/explore?orgId=1&left=%7B%22datasource%22:%22loki%22,%22queries%22:%5B%7B%22expr%22:%22%7Bjob%3D%22pillarlogs%22%7D%20%7C%3D%20%24trace_id%22%7D%5D%7D"
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "【logs】按 trace_id 过滤",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{job=\"pillarlogs\"} |= \"$trace_id\""
+        }
+      ]
+    }
+  ]
+}
