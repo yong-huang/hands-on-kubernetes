@@ -48,7 +48,7 @@ type CanaryReconciler struct {
 
 // Reconcile 实现"渐进式发布状态机"：
 // 稳定版全量 → 逐步把副本从稳定版转移到金丝雀版 → 全量后旧版归零。
-// 任一步骤新 Pod 不 Ready → 标记 Failed，等人工干预。
+// 任一步骤新 Pod 不 Ready → 等待重试；终态(Completed)短路——不再调谐任何资源。
 func (r *CanaryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := logf.FromContext(ctx).WithValues("canary", req.NamespacedName)
 
@@ -65,12 +65,31 @@ func (r *CanaryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{Requeue: true}, r.Update(ctx, &canary)
 	}
 
+	// ---- 删除处理 ----
+	// Finalizer 的另一半: 删除时放行。两套 Deployment/Service 都带
+	// ownerReference, CR 消失即被 GC 回收——finalizer 只是保证我们观察到删除,
+	// 不需要手工清资源(那反而会在 delete 时复活资源)。
+	if !canary.DeletionTimestamp.IsZero() {
+		logger.Info("Canary 删除中, 移除 finalizer 放行 GC")
+		if controllerutil.ContainsFinalizer(&canary, "delivery.example.com/finalizer") {
+			controllerutil.RemoveFinalizer(&canary, "delivery.example.com/finalizer")
+			return ctrl.Result{}, r.Update(ctx, &canary)
+		}
+		return ctrl.Result{}, nil
+	}
+
+	// ---- 终态短路 ----
+	// 修复"stable 缩到 0 后又被回满"：旧实现在 Completed 后仍每 10s 重入，
+	// 越界 step 被当成 canary=0/stable=total 重算，刚归零的 stable 被顶回全量。
+	// 状态机的终态必须是稳定态——不再碰任何资源（重新发布 = 删 CR 重建）。
+	if canary.Status.Phase == deliveryv1.CanaryPhaseCompleted ||
+		canary.Status.Phase == deliveryv1.CanaryPhaseFailed {
+		logger.Info("发布已到终态, 跳过调谐", "phase", canary.Status.Phase)
+		return ctrl.Result{}, nil
+	}
+
 	total := canary.Spec.TotalReplicas
 	step := canary.Status.CurrentStep
-	phase := canary.Status.Phase
-	if phase == "" {
-		phase = deliveryv1.CanaryPhaseProgressing
-	}
 
 	// ---- 计算本 step 的 canary 副本数 ----
 	canaryReplicas := int32(0)
@@ -83,7 +102,7 @@ func (r *CanaryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 	stableReplicas := total - canaryReplicas
 
-	// ---- 确保稳定版 Deployment ----
+	// ---- 确保稳定版 Deployment（每步同步缩减——本实验此前缺失的行为）----
 	stableDep := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: canary.Name + "-stable", Namespace: canary.Namespace, Labels: canaryLabels(canary.Name, "stable")},
 	}
@@ -134,18 +153,12 @@ func (r *CanaryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		}
 	}
 
-	changed := canary.Status.CurrentStep != step ||
-		canary.Status.CanaryReplicas != canaryReplicas ||
-		canary.Status.Phase != phase
-	_ = changed // status 变更标记
-
-	// ---- 推进到下一步 ----
+	// ---- 推进到下一步 / 收官 ----
 	if int(step) < len(canary.Spec.Steps)-1 {
 		canary.Status.CurrentStep = step + 1
 		canary.Status.Phase = deliveryv1.CanaryPhaseProgressing
-		changed = true
 	} else {
-		// 最后一步：全部切到金丝雀版
+		// 最后一步：canary 已全量且本 reconcile 已把 stable 缩到 0 —— 收官
 		canary.Status.Phase = deliveryv1.CanaryPhaseCompleted
 		canary.Status.CurrentStep = int32(len(canary.Spec.Steps))
 	}
@@ -153,14 +166,14 @@ func (r *CanaryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	canary.Status.StableReplicas = stableReplicas
 	canary.Status.ObservedGeneration = canary.Generation
 
-	if changed {
-		if err := r.Status().Update(ctx, &canary); err != nil {
-			return ctrl.Result{}, err
-		}
+	if err := r.Status().Update(ctx, &canary); err != nil {
+		return ctrl.Result{}, err
 	}
 
-	logger.Info("金丝雀发布状态", "phase", phase, "step", step, "canary", canaryReplicas, "stable", stableReplicas)
-	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+	logger.Info("金丝雀发布状态", "phase", canary.Status.Phase, "step", step,
+		"canary", canaryReplicas, "stable", stableReplicas)
+	// 状态更新本身触发下一轮调谐（Owner watch）；终态短路保证不再推进
+	return ctrl.Result{}, nil
 }
 
 func canaryLabels(name, role string) map[string]string {

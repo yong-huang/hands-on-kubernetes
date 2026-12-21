@@ -1,6 +1,6 @@
 # 05 · 金丝雀发布 Operator：状态机驱动发布
 
-> 一个 `Canary` CR （Custom Resource：向 K8s API 注册的自定义资源对象，spec 写期望、status 写实际） 声明稳定/金丝雀两版镜像和 steps 权重序列（25% → 50% → 100%），Controller 编排两个 Deployment，按权重计算副本数比例模拟流量切分，以**状态机**（Progressing → Completed/Rollback）驱动整个发布流程。读完本篇，你将理解"发布进度落在 status"为什么是状态机的关键。注意：本实验 stable 缩容为已知待修项（诚实预期）。
+> 一个 `Canary` CR （Custom Resource：向 K8s API 注册的自定义资源对象，spec 写期望、status 写实际） 声明稳定/金丝雀两版镜像和 steps 权重序列（25% → 50% → 100%），Controller 编排两个 Deployment，按权重计算副本数比例模拟流量切分，以**状态机**（Progressing → Completed/Rollback）驱动整个发布流程。读完本篇，你将理解"发布进度落在 status"为什么是状态机的关键。注意：stable 缩容与终态稳定已修复（2026-12-21 实测，见验收记录）——终态短路 + 删除处理是两个关键补丁。
 
 ## Background
 
@@ -57,7 +57,7 @@ kubectl get canary demo-canary -w          # 观察 phase/step 推进
 kubectl get deploy -w                      # 观察两套 Deployment 副本数此消彼长
 ```
 
-诚实预期（已知限制）：当前版本 stable 的副本数在 step 推进时**未实际缩减**（只改了 status 报告）——生产实现需要每步同时 CreateOrPatch 两个 Deployment 的 replicas，并等待 canary Ready 后才缩减 stable，已在代码 TODO 标注。
+~~诚实预期（已知限制）：stable 未实际缩减~~ → **已修复（2026-12-21）**：每步 Reconcile 同步 CreateOrPatch 两个 Deployment（stable 按步缩减），终态（Completed/Failed）短路不再调谐；实测 stable 4→3→2→0 单调、Completed 后 35s 内 stable 保持 0（旧实现的 bug 是终态无短路——10s Requeue 后越界 step 被当成 canary=0/stable=total 把 stable 顶回全量）。另补 Finalizer 删除处理（旧实现缺它：CR 卡 Terminating 且 delete 时会复活 Deployment）。
 
 这是本实验刻意留下的进阶练习：把"报告流量比例"补全成"真实流量比例"。
 
@@ -87,13 +87,16 @@ stableReplicas := total - canaryReplicas
 |:---|:---|
 | CR 创建后 stable + canary 两套 Deployment 出现 | ✅ |
 | status 按 steps 报告当前权重与阶段 | ✅ |
-| stable 缩减 | ⚠️ 待修（见"诚实预期"） |
+| stable 缩减 | ✅ 4→3→2→0 单调（operator 日志逐步记录） |
+| 终态稳定 | ✅ Completed 后 35s × 7 轮询 stable 保持 0 |
+| CR 删除 | ✅ finalizer 放行 → 资源 GC（旧实现卡 Terminating） |
 
 ## Pitfalls & Q&A
 
 踩坑清单：
 
-- stable 未实际缩减（已知待修项）：观察流量比例时以 status 报告为准，别假设 Deployment 副本已变化。
+- ~~stable 未实际缩减~~ → **已修复**：根因是终态无短路——Completed 后 Requeue 10s 重入，越界 step 触发 canary=0/stable=total 重算。状态机的终态必须短路返回。
+- Finalizer 只有一半也是坑：只有 AddFinalizer 没有删除处理 → CR 卡 Terminating 永不消失；且旧实现 delete 时还会按 step 重算并复活 Deployment（经典事故）。删除处理 = 移除 finalizer 放行 GC，不手工清资源。
 - 金丝雀权重 25% × total=2 副本算出 0：保底 1 副本逻辑必须有，否则金丝雀永远不接入。
 - 发布中误删 CR：Finalizer 缺失时全栈直接消失——发布类 Operator 必须加。
 
