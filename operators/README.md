@@ -29,7 +29,7 @@ kubectl delete app app-sample   # 验证级联清理
 | 04 | [运维自动化](04_ops_automation/README.md) | Cron 定时扩缩容 + 注解触发逐 Pod 滚动重启，两个协作 Controller | ✅ |
 | 05 | [金丝雀发布](05_canary_operator/README.md) | steps 权重序列驱动的发布状态机 + stable 缩容修复 + 终态短路/删除处理 | ✅ |
 | 06 | [Nginx 反向代理](06_nginx_operator/README.md) | CR 渲染 nginx.conf，SHA256 指纹写进 Pod 模板注解驱动滚动生效 | ✅ |
-| 07 | [Kafka Topic](07_kafka_topic_operator/README.md) | 集群外资源管理模式：CR 声明分区数与副本因子，Controller 收敛外部系统 | 🚧 教学模式（外部 API 模拟） |
+| 07 | [Kafka Topic](07_kafka_topic_operator/README.md) | 真实 Kafka(KRaft)+franz-go AdminClient 收敛 + 扩容单行道 + finalizer 防孤儿 | ✅ |
 | 08 | [GPU 训练任务](08_gpu_job_operator/README.md) | 联动 labs/31 假卡：gpuCount 翻译成扩展资源调度，TTL 到期自动清理 | ✅ |
 | 09 | [PyTorch 分布式](09_pytorch_operator/README.md) | 1 Master + N Worker 组网：Headless DNS 成员发现 + 环境变量身份分配 | ✅ |
 | 10 | [端到端微服务（毕业）](10_microservice_operator/README.md) | 四件套编排 + 毕业三件套(Webhook 拒 latest/LeaderElection 双副本/Metrics token 拉取) + HPA 副本交接 | ✅ |

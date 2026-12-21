@@ -1,6 +1,6 @@
 # 07 · Kafka Topic Operator：集群外资源管理
 
-> 第一个**管理集群外资源**的 Operator：`KafkaTopic` CR （Custom Resource：向 K8s API 注册的自定义资源对象，spec 写期望、status 写实际） 声明 Topic 的分区数（partition，Topic 的并行单元）、副本因子（replicationFactor，每个分区的数据存几份）和 retention（数据保留时长，`retention.ms: "604800000"` 即 7 天）配置，Controller 应当调 Kafka AdminClient API 收敛实际状态——这就是"CR 即 API"的外部资源管理模式（ES Index、RabbitMQ Queue 同理）。读完本篇，你将理解外部资源管理与集群内编排的本质差异，以及当前教学版与生产版的诚实差距。
+> 第一个**管理集群外资源**的 Operator：`KafkaTopic` CR （Custom Resource：向 K8s API 注册的自定义资源对象，spec 写期望、status 写实际） 声明 Topic 的分区数（partition，Topic 的并行单元）、副本因子（replicationFactor，每个分区的数据存几份）和 retention（数据保留时长，`retention.ms: "604800000"` 即 7 天）配置，Controller 应当调 Kafka AdminClient API 收敛实际状态——这就是"CR 即 API"的外部资源管理模式（ES Index、RabbitMQ Queue 同理）。读完本篇，你将理解外部资源管理与集群内编排的本质差异，以及外部资源管理与集群内编排的本质差异。
 
 ## Background
 
@@ -46,7 +46,7 @@ spec:
 
 ## Quick Start
 
-前置条件：kind 集群已就绪（见 [labs/01](../../labs/01_setup_env/README.md)）；Go 环境可用。不需要真实 Kafka 集群——当前为教学模式。
+前置条件：kind 集群已就绪（见 [labs/01](../../labs/01_setup_env/README.md)）；Go 环境可用。**2026-12-22 升级：真实 Kafka(KRaft 单节点) + franz-go/kadm AdminClient 收敛**——本地缓存即有 franz-go v1.22.2 与 kadm v1.19.0（零拉取），Kafka 镜像 apache/kafka:3.9.0 亦本地已有。
 
 ```bash
 cd operators/07_kafka_topic_operator
@@ -95,3 +95,33 @@ kt.Status.Ready = true
 ES Index、RabbitMQ Exchange/Queue、DNS 记录、云数据库实例、GitHub 仓库——凡是"有 API 的外部系统"都可以套这个壳：CR 声明期望、Controller 调对方 API 收敛、Finalizer 防孤儿。
 
 判断标准只有一个：外部系统是否有完备的 CRUD API 以及"读取实际状态"的能力。
+
+## 验收记录（2026-12-22，真实 Kafka KRaft + franz-go/kadm）
+
+| 断言 | 结果 |
+|:---|:---|
+| CR apply → 真实 topic 出现（双源对拍：status Ready=true + kafka-topics.sh --list 在场） | ✅ |
+| partitions=3/RF=1 与 spec 一致 | ✅ |
+| 分区扩容 3→5 在真实集群生效 | ✅ |
+| 分区缩减被拒（ShrinkRejected，单行道语义） | ✅ |
+| 删 CR → finalizer 防孤儿 → 真实 topic 同步删除 | ✅ |
+
+## 运行（真实集群模式）
+
+```bash
+./kafka_topic_check.sh all    # 起 Kafka(KRaft) → operator(host run) → 四段断言 → 清理
+./kafka_topic_check.sh create # 只跑创建+双源对拍
+```
+
+技术栈：apache/kafka:3.9.0（KRaft 单节点，本地已有）；franz-go v1.22.2 + kadm v1.19.0（本地模块缓存，GOPROXY=off 零下载）。
+
+## Pitfalls & Q&A（真实集群版新增）
+
+**Q9: 为什么选 franz-go/kadm 而不是 segmentio/kafka-go？**
+模块缓存决策：franz-go v1.22.2/kadm v1.19.0/kmsg v1.15.0 均在本地缓存（GOPROXY=off 零下载），kafka-go 不在且代理不可达。kadm 的 AdminClient API（CreateTopic/UpdatePartitions/DeleteTopic）完全覆盖 CR 收敛所需。
+
+**Q10: go mod tidy 在 GOPROXY=off 下为什么失败？**
+tidy 会重解析整个模块图（含 controller-runtime 的旧依赖 go-logr/stdr v1.2.2），缓存里没有这个旧版本。绕法：go mod edit -require 手动钉版本 + GOFLAGS=-mod=mod GOSUMDB=off go build——build 只解析实际 import 的包，不重解析全图。
+
+**Q11: 分区"缩减被拒"算不算 operator 的缺陷？**
+是 Kafka 的语义而非缺陷：分区只能增（数据在分区间的迁移是单向的）。operator 的职责是把 Kafka 的单行道语义**显式化**——ShrinkRejected 条件告诉用户"要缩减请重建 topic"，而不是静默忽略 spec 缩减。
