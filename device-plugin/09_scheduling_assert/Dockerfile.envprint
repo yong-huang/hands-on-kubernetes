@@ -1,0 +1,4 @@
+# 测试负载镜像：同样 scratch + 静态二进制
+FROM scratch
+COPY .build/envprint /envprint
+ENTRYPOINT ["/envprint"]
