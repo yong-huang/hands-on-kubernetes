@@ -1,0 +1,29 @@
+# 假 GPU device plugin 的 DaemonSet
+# device plugin 的标准部署形态：每个节点一个插件 Pod，把 kubelet 的 socket 目录
+# 以 hostPath 挂进来——插件 Pod 里创建的 socket 文件，落在节点真实文件系统上，
+# kubelet 才能连到它。
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fakegpu-plugin
+  namespace: kube-system
+  labels: {app: fakegpu-plugin}
+spec:
+  selector: {matchLabels: {app: fakegpu-plugin}}
+  template:
+    metadata: {labels: {app: fakegpu-plugin}}
+    spec:
+      # kind 单节点集群的控制面默认有污点；toleration 放行，保证插件能上控制面节点
+      tolerations: [{operator: Exists}]
+      containers:
+      - name: fakegpu
+        image: fakegpu-plugin:lab
+        # 踩坑对照实验的开关：hold=保持流（正确），close=发完关流（容量归 0）
+        env: [{name: STREAM_MODE, value: "hold"}]
+        volumeMounts:
+        # kubelet 在节点上通过这个目录与所有 device plugin 交换 gRPC socket，
+        # 不挂载它 = kubelet 永远连不上插件
+        - {name: dp-sock, mountPath: /var/lib/kubelet/device-plugins}
+      volumes:
+      - name: dp-sock
+        hostPath: {path: /var/lib/kubelet/device-plugins}

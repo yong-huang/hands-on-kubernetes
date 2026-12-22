@@ -1,0 +1,25 @@
+# 并发 8 个单卡 Pod —— 每个分到不同的 fakegpu-N
+{{range $i, $e := seq 0 7}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: single-gpu-{{$i}}}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: envprint
+    image: dp-envprint:lab
+    resources:
+      limits: {example.com/fakegpu: 1}
+{{end}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: ninth-gpu}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: envprint
+    image: dp-envprint:lab
+    resources:
+      limits: {example.com/fakegpu: 1}
